@@ -1,4 +1,4 @@
-# `aima-lisp`
+# `aima-lisp` [![test](https://github.com/aimacode/aima-lisp/actions/workflows/test.yml/badge.svg)](https://github.com/aimacode/aima-lisp/actions/workflows/test.yml)
 
 Common Lisp code for the book *[Artificial Intelligence: A Modern Approach](https://aima.cs.berkeley.edu)*.
 
