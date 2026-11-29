@@ -6,8 +6,10 @@
 
 ;;;; A minimal facility for defining systems of files
 
-(defparameter *aima-root* (truename "~/public_html/code/") ; <<<<<<<< Edit this <<<<<<
-  "The root directory where the code is stored.")
+(defparameter *aima-root*
+  (make-pathname :name nil :type nil :version nil
+                 :defaults (or *load-truename* *default-pathname-defaults*))
+  "The root directory where the code is stored: by default, the directory of this file.")
 
 (defparameter *aima-binary-type*
   (first (list   ; <<<<<<<<<<<<<<<<<<<< Edit this <<<<<<<<<

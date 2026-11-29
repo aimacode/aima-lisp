@@ -15,6 +15,5 @@ jobs:
         run: |
           sbcl --non-interactive \
             --eval '(load "aima.lisp")' \
-            --eval "(setf *aima-root* (truename \"$GITHUB_WORKSPACE/\"))" \
             --eval '(aima-load (quote all))' \
             --eval '(let ((errors (test (quote all) (quote fail)))) (format t "~&~A failed examples~%" errors) (sb-ext:exit :code (if (eql errors 0) 0 1)))'
