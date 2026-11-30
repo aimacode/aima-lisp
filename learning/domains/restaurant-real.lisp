@@ -35,6 +35,21 @@
 	  (1 . 1))))
        (0 . 1))))
 
+;;; The 12 examples of restaurant.csv, with the values coded as numbers.
+
+(defun restaurant-real-value (attribute field)
+  "The number that codes the string FIELD of ATTRIBUTE."
+  (cdr (assoc field
+              (case attribute
+                (patrons '(("None" . 0) ("Some" . 0.5) ("Full" . 1)))
+                (price '(("$" . 0) ("$$" . 0.5) ("$$$" . 1)))
+                (type '(("French" . 1) ("Italian" . 0.67) ("Thai" . 0.33)
+                        ("Burger" . 0)))
+                (waitestimate '(("0-10" . 0) ("10-30" . 0.17) ("30-60" . 0.5)
+                                (">60" . 1)))
+                (t '(("Yes" . 1) ("No" . 0))))
+              :test #'string=)))
+
 (defvar *restaurant-real12-problem*)
 
 (setq *restaurant-real12-problem*
@@ -50,42 +65,7 @@
                      (type 1 0.67 0.33 0)  ;; french italian thai burger
                      (waitestimate 0 0.17 0.5 1))  ;; >= 0 10 30 60 minutes
        :goals      '((willwait 1 0))
-       :examples   '(((willwait . 1) (alternate . 1)  (bar . 0)  (fri/sat . 0)  
-                      (hungry . 1)  (patrons . 0.5)  (price . 1)  (raining . 0)  
-                      (reservation . 1)  (type . 1)   (waitestimate . 0)   )
-                     ((willwait . 0) (alternate . 1)  (bar . 0)  (fri/sat . 0)  
-                      (hungry . 1)  (patrons . 1)  (price . 0)  (raining . 0)  
-                      (reservation . 0)  (type . 0.33)   (waitestimate . 0.5)   )
-                     ((willwait . 1) (alternate . 0)  (bar . 1)  (fri/sat . 0)  
-                      (hungry . 0)  (patrons . 0.5)  (price . 0)  (raining . 0)  
-                      (reservation . 0)  (type . 0)   (waitestimate . 0)   )
-                     ((willwait . 1) (alternate . 1)  (bar . 0)  (fri/sat . 1)  
-                      (hungry . 1)  (patrons . 1)  (price . 0)  (raining . 0)  
-                      (reservation . 0)  (type . 0.33)   (waitestimate . 0.17)   )
-                     ((willwait . 0) (alternate . 1)  (bar . 0)  (fri/sat . 1)  
-                      (hungry . 0)  (patrons . 1)  (price . 1)  (raining . 0)  
-                      (reservation . 1)  (type . 1)   (waitestimate . 1)   )
-                     ((willwait . 1) (alternate . 0)  (bar . 1)  (fri/sat . 0)  
-                      (hungry . 1)  (patrons . 0.5)  (price . 0.5)  (raining . 1)  
-                      (reservation . 1)  (type . 0.67)   (waitestimate . 0)   )
-                     ((willwait . 0) (alternate . 0)  (bar . 1)  (fri/sat . 0)  
-                      (hungry . 0)  (patrons . 0)  (price . 0)  (raining . 1)  
-                      (reservation . 0)  (type . 0)   (waitestimate . 0)   )
-                     ((willwait . 1) (alternate . 0)  (bar . 0)  (fri/sat . 0)  
-                      (hungry . 1)  (patrons . 0.5)  (price . 0.5)  (raining . 1)  
-                      (reservation . 1)  (type . 0.33)   (waitestimate . 0)   )
-                     ((willwait . 0) (alternate . 0)  (bar . 1)  (fri/sat . 1)  
-                      (hungry . 0)  (patrons . 1)  (price . 0)  (raining . 1)  
-                      (reservation . 0)  (type . 0)   (waitestimate . 1)   )
-                     ((willwait . 0) (alternate . 1)  (bar . 1)  (fri/sat . 1)  
-                      (hungry . 1)  (patrons . 1)  (price . 1)  (raining . 0)  
-                      (reservation . 1)  (type . 0.67)   (waitestimate . 0.17)   )
-                     ((willwait . 0) (alternate . 0)  (bar . 0)  (fri/sat . 0)  
-                      (hungry . 0)  (patrons . 0)  (price . 0)  (raining . 0)  
-                      (reservation . 0)  (type . 0.33)   (waitestimate . 0)   )
-                     ((willwait . 1) (alternate . 1)  (bar . 1)  (fri/sat . 1)  
-                      (hungry . 1)  (patrons . 1)  (price . 0)  (raining . 0)  
-                      (reservation . 0)  (type . 0)   (waitestimate . 0.5)   ))))
+       :examples   (read-restaurant-examples #'restaurant-real-value)))
 
 
 (defvar *restaurant-real100-problem*)
