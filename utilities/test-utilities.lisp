@@ -60,6 +60,24 @@
   "Now test the priority queue code."
   ((heap-sort '(1 4 3 5 2 0)) (equal * '(0 1 2 3 4 5)))
   ((heap-sort '(1 4 3 5 2 6) :key #'-) (equal * '(6 5 4 3 2 1)))
+  "The queues of the search algorithms: FIFO, LIFO and by priority."
+  ((let ((q (make-empty-queue)))
+     (enqueue-at-end q (list 1 2))
+     (enqueue-at-end q (list 3))
+     (list (remove-front q) (remove-front q) (remove-front q)
+	   (empty-queue? q)))
+   '(1 2 3 t))
+  ((let ((q (make-empty-queue)))
+     (enqueue-at-front q (list 1 2))
+     (enqueue-at-front q (list 3))
+     (list (remove-front q) (remove-front q) (remove-front q)))
+   '(3 1 2))
+  ((let ((q (make-empty-queue)))
+     (enqueue-by-priority q (list 5 1 3) #'identity)
+     (enqueue-by-priority q (list 2) #'identity)
+     (list (remove-front q) (remove-front q) (remove-front q) (remove-front q)
+	   (empty-queue? q)))
+   '(1 2 3 5 t))
 
   "Now destructuring-bind"
   ((destructuring-bind ((a . b) c &rest d &key e (f 5)) '((1 . 2) 3 :e 4)

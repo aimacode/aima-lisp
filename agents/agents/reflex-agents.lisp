@@ -8,6 +8,13 @@
 
 ;;;; Generic agent programs
 
+(defun make-random-agent-program (actions)
+  "Return a program that ignores the percept and chooses one of ACTIONS at
+  random. [Section 2.4]"
+  #'(lambda (percept)
+      (declare (ignore percept))
+      (random-element actions)))
+
 (defun make-table-driven-agent-program (table)
   "Return a program that appends each percept to the percept sequence and
   looks the sequence up in TABLE, an alist from percept sequences (oldest
@@ -71,6 +78,11 @@
 	(cons #'(lambda (percept) (eq (first percept) 'A)) 'right)
 	(cons #'(lambda (percept) (eq (first percept) 'B)) 'left))
   "The rules of the reflex vacuum agent of [Fig. 2.8].")
+
+(defstructure (random-two-square-vacuum-agent
+   (:include agent
+    (program (make-random-agent-program '(left right suck no-op)))))
+  "An agent that acts at random in the two-square vacuum world.")
 
 (defstructure (table-driven-vacuum-agent
    (:include agent
