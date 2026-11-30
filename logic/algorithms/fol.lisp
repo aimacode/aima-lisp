@@ -22,8 +22,21 @@
   (retract-minimal-cnf-clauses kb (->minimal-cnf sentence)))
 
 (defmethod ask-each ((kb fol-kb) query fn)
-  "Use resolution to decide if sentence is true."
-  (prove-by-refutation kb (->minimal-cnf `(not ,query)) fn))
+  "Use resolution refutation (FOL-RESOLUTION) to decide if QUERY follows
+  from KB, and call FN once, with no bindings, when it does: the proof
+  tells that the query holds, not for which values of its variables."
+  (when (fol-resolution (mapcar #'disjunction (fol-kb-clauses kb)) query)
+    (funcall fn +no-bindings+)))
+
+(defun fol-kb-clauses (kb)
+  "The clauses of KB, each once."
+  (let ((clauses nil))
+    (flet ((collect (key value)
+	     (declare (ignore key))
+	     (dolist (clause value) (pushnew clause clauses :test #'eq))))
+      (maphash #'collect (fol-kb-positive-clauses kb))
+      (maphash #'collect (fol-kb-negative-clauses kb)))
+    (nreverse clauses)))
 
 ;;;; FOL Knowledge Base Utility Functions
 
@@ -75,43 +88,3 @@
 	    (and (eq (op literal) 'not)
 		 (member (arg1 literal) clause :test #'equal)))
 	clause))
-
-;;;; Functions for Resolution Refutation Theorem Proving
-
-(defun prove-by-refutation (kb sos fn)
-  "Try to prove that ~SOS is true (given KB) by resolution refutation."
-  ;; Call FN on every substitution that leads to a proof.
-  ;; Similar to OTTER [p. 311], the KB plays the role of the usable
-  ;; (background) axioms, and SOS (set of support) is formed by the
-  ;; negation of the query.  Uses set of support heuristic and uses
-  ;; shorter clauses first (which is a generalization of the unit
-  ;; preference strategy).  Filters out tautologies.
-  (setf sos (sort sos #'< :key #'length))
-  (undo-temp-changes kb)
-  (let (clause)
-    (loop 
-	(when (null sos) (RETURN nil))
-        ;; Move clause from SOS to the usable KB
-        (setf clause (pop sos))
-        (tell-minimal-cnf-clause kb clause)
-        (push clause (fol-kb-temp-added kb))
-        ;; Process everything that resolves with CLAUSE
-        (for each literal in clause do
-            (for each r in (possible-resolvers kb literal) do
-                (let ((b (unify ??? literal)))
-                  (when b
-	            (setf sos (insert clause sos #'< :key #'length))
-                    (case (length clause)
-                      (0 (funcall fn b)) ;; refutation found!!
-                      ; should look for unit refutation if length is 1
-                      ))))))))
-
-(defun resolve (literal clause)
-  "Resolve a single literal against a clause"
-  )
-
-(defun insert (item list pred &key (key #'identity))
-  (merge 'list (list item) list pred :key key))
-
-
-
