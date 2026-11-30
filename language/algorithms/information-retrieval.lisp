@@ -71,7 +71,8 @@
     (dolist (p pages pages)
       (setf (page-inlinks p)
             (mapcar #'page-address
-                    (remove-if-not #'(lambda (q) (member (page-address p) (page-outlinks q)))
+                    (remove-if-not #'(lambda (q) (member (page-address p) (page-outlinks q)
+                                                       :test #'equal))
                                    pages))))))
 
 (defun relevant-pages (query pages)
@@ -86,8 +87,10 @@
   (remove-if-not #'(lambda (p)
                      (or (member p selected)
                          (some #'(lambda (q)
-                                   (or (member (page-address p) (page-outlinks q))
-                                       (member (page-address p) (page-inlinks q))))
+                                   (or (member (page-address p) (page-outlinks q)
+                                               :test #'equal)
+                                       (member (page-address p) (page-inlinks q)
+                                               :test #'equal)))
                                selected)))
                  pages))
 
