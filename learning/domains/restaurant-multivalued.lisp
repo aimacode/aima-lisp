@@ -35,6 +35,35 @@
         (yes . yes))))
      (0 . yes))))
 
+;;; The 12 examples of Figure 19.2 are read from restaurant.csv of the
+;;; aima-data submodule, whose columns are the attributes below and the goal.
+
+(defparameter *restaurant-columns*
+  '(alternate bar fri/sat hungry patrons price raining reservation type
+    waitestimate willwait)
+  "The columns of restaurant.csv.")
+
+(defun read-restaurant-examples (encode)
+  "The examples of restaurant.csv, as alists that start with the goal
+  willwait; (ENCODE attribute field) is the value of the string FIELD."
+  (mapcar #'(lambda (row)
+              (let ((pairs (mapcar #'(lambda (attribute field)
+                                       (cons attribute (funcall encode attribute field)))
+                                   *restaurant-columns* row)))
+                (cons (car (last pairs)) (butlast pairs))))
+          (read-aima-data-csv "restaurant.csv")))
+
+(defun restaurant-multivalued-value (attribute field)
+  "The symbolic value of FIELD: the price $ is D, and the wait estimate is
+  the lower end, in minutes, of its interval."
+  (case attribute
+    (price (cdr (assoc field '(("$" . D) ("$$" . DD) ("$$$" . DDD))
+                       :test #'string=)))
+    (waitestimate (cdr (assoc field '(("0-10" . 0) ("10-30" . 10) ("30-60" . 30)
+                                      (">60" . 60))
+                              :test #'string=)))
+    (t (intern (string-upcase field)))))
+
 (defvar *restaurant-multivalued-problem*)
 
 (setq *restaurant-multivalued-problem*
@@ -50,43 +79,7 @@
                      (type French Italian Thai Burger)
                      (waitestimate 0 10 30 60))
        :goals      '((willwait yes no))
-       :examples   '(
-                     ((willwait . Yes) (alternate . Yes)  (bar . No)  (fri/sat . No)  
-                      (hungry . Yes)  (patrons . Some)  (price . DDD)  (raining . No)  
-                      (reservation . Yes)  (type . French)   (waitestimate . 0)   )
-                     ((willwait . No) (alternate . Yes)  (bar . No)  (fri/sat . No)  
-                      (hungry . Yes)  (patrons . Full)  (price . D)  (raining . No)  
-                      (reservation . No)  (type . Thai)   (waitestimate . 30)   )
-                     ((willwait . Yes) (alternate . No)  (bar . Yes)  (fri/sat . No)  
-                      (hungry . No)  (patrons . Some)  (price . D)  (raining . No)  
-                      (reservation . No)  (type . Burger)   (waitestimate . 0)   )
-                     ((willwait . Yes) (alternate . Yes)  (bar . No)  (fri/sat . Yes)  
-                      (hungry . Yes)  (patrons . Full)  (price . D)  (raining . No)  
-                      (reservation . No)  (type . Thai)   (waitestimate . 10)   )
-                     ((willwait . No) (alternate . Yes)  (bar . No)  (fri/sat . Yes)  
-                      (hungry . No)  (patrons . Full)  (price . DDD)  (raining . No)  
-                      (reservation . Yes)  (type . French)   (waitestimate . 60)   )
-                     ((willwait . Yes) (alternate . No)  (bar . Yes)  (fri/sat . No)  
-                      (hungry . Yes)  (patrons . Some)  (price . DD)  (raining . Yes)  
-                      (reservation . Yes)  (type . Italian)   (waitestimate . 0)   )
-                     ((willwait . No) (alternate . No)  (bar . Yes)  (fri/sat . No)  
-                      (hungry . No)  (patrons . None)  (price . D)  (raining . Yes)  
-                      (reservation . No)  (type . Burger)   (waitestimate . 0)   )
-                     ((willwait . Yes) (alternate . No)  (bar . No)  (fri/sat . No)  
-                      (hungry . Yes)  (patrons . Some)  (price . DD)  (raining . Yes)  
-                      (reservation . Yes)  (type . Thai)   (waitestimate . 0)   )
-                     ((willwait . No) (alternate . No)  (bar . Yes)  (fri/sat . Yes)  
-                      (hungry . No)  (patrons . Full)  (price . D)  (raining . Yes)  
-                      (reservation . No)  (type . Burger)   (waitestimate . 60)   )
-                     ((willwait . No) (alternate . Yes)  (bar . Yes)  (fri/sat . Yes)  
-                      (hungry . Yes)  (patrons . Full)  (price . DDD)  (raining . No)  
-                      (reservation . Yes)  (type . Italian)   (waitestimate . 10)   )
-                     ((willwait . No) (alternate . No)  (bar . No)  (fri/sat . No)  
-                      (hungry . No)  (patrons . None)  (price . D)  (raining . No)  
-                      (reservation . No)  (type . Thai)   (waitestimate . 0)   )
-                     ((willwait . Yes) (alternate . Yes)  (bar . Yes)  (fri/sat . Yes)  
-                      (hungry . Yes)  (patrons . Full)  (price . D)  (raining . No)  
-                      (reservation . No)  (type . Burger)   (waitestimate . 30)   ))))
+       :examples   (read-restaurant-examples #'restaurant-multivalued-value)))
 
 
 

@@ -149,7 +149,7 @@
 (def-aima-system utilities ()
   "Basic functions that are loaded every time, and used by many other systems."
   ("utilities" / "utilities" "binary-tree" "queue" "cltl2"
-    "generators" "test-utilities"))
+    "generators" "aima-data" "test-utilities"))
 
 (def-aima-system agents (utilities)
   "Code from Part I: Agents and Environments"
