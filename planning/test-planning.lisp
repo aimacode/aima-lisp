@@ -113,4 +113,49 @@
    15)
   ((nth-value 1 (minimum-slack-schedule cars)) 130)
   ((nth-value 1 (optimal-schedule cars)) 115)
+
+  "Planning problems are PDDL-like structures of action schemas:"
+  ((typep hc 'planning-problem) t)
+  ((every #'(lambda (a) (typep a 'action-schema)) (planning-problem-schemas bw))
+   t)
+  "The three-block tower (the Sussman anomaly) takes 3 steps:"
+  ((length (forward-planning (make-blocks-world-problem))) 3)
+
+  "The planning heuristics [Sec. 11.3] are levels of the relaxed planning"
+  "graph: Eaten(Cake) needs one step, and the cargo needs a load and an"
+  "unload after the flight."
+  ((h-cost (make-forward-planning-problem hc) '((Have Cake))) 1)
+  ((h-cost (make-forward-planning-problem hc) '((Eaten Cake) (Have Cake))) 0)
+  ((h-cost (make-forward-planning-problem ac)
+	   (planning-canonical (planning-problem-initial ac)))
+   2)
+
+  "The planning graph of the cake problem (Fig. 10.8 of the 3rd edition):"
+  "in S1, Have(Cake) and Eaten(Cake) are mutex, in S2 they are not."
+  ((setf cake-graph (graphplan-expand (graphplan-initial-graph hc))))
+  ((length (graphplan-graph-levels cake-graph)) 2)
+  ((graphplan-level-literals (graphplan-last-level cake-graph))
+   (and (member '(Eaten Cake) * :test #'equal)
+	(member '(not (Have Cake)) * :test #'equal)))
+  ((graphplan-mutex-p (graphplan-level-literal-mutexes
+		       (graphplan-last-level cake-graph))
+		      '(Have Cake) '(Eaten Cake))
+   t)
+  ((graphplan-goals-possible-p cake-graph '((Have Cake) (Eaten Cake))) nil)
+  ((graphplan-goals-possible-p (graphplan-expand cake-graph)
+			       '((Have Cake) (Eaten Cake)))
+   t)
+
+  "Partial-order planning [Section 11.2.3]: the plans are linearized."
+  ((partial-order-planner hc) '((Eat Cake) (Bake Cake)))
+  ((planning-plan-works-p st (partial-order-planner st)) t)
+  ((setf plan (partial-order-planner bw)))
+  ((length plan) 3)
+  ((planning-plan-works-p bw plan) t)
+  ((setf plan (partial-order-planner ac)))
+  ((length plan) 6)
+  ((planning-plan-works-p ac plan) t)
+  ((partial-order-planner (make-planning-problem :initial '((A))
+						 :goal '((B))))
+   :fail)
   )
