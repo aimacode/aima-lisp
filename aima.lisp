@@ -199,7 +199,11 @@
      "and-boolean" "xor-boolean" "4x3-passive-mdp")
     ("agents" / "passive-lms-learner" "passive-adp-learner"
      "passive-td-learner" "active-adp-learner" "active-qi-learner"
-     "exploring-adp-learner" "exploring-tdq-learner")))
+     "exploring-adp-learner" "exploring-tdq-learner")
+    ("algorithms" / "nonparametric" "naive-bayes" "linear-regression"
+     "ensembles" "clustering" "model-selection" "knowledge-learning" "foil")
+    ("domains" / "iris" "knowledge-examples")
+    ("agents" / "exploring-sarsa-learner")))
 
 (def-aima-system language (logic)
   "Code from Part VII, Chapters 22-23: Natural Language and Communication"
