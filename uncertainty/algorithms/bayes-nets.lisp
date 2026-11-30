@@ -106,10 +106,10 @@
       (if (event-assigns? Y e)
           (* (bn-probability node (event-value Y e) e)
              (enumerate-all (rest nodes) e))
-        (reduce #'+ (mapcar #'(lambda (y)
-                                (* (bn-probability node y e)
+        (reduce #'+ (mapcar #'(lambda (value)
+                                (* (bn-probability node value e)
                                    (enumerate-all (rest nodes)
-                                                  (extend-event e Y y))))
+                                                  (extend-event e Y value))))
                             (bn-node-values node)))))))
 
 ;;;; Exact Inference by Variable Elimination [Figure 13.13]

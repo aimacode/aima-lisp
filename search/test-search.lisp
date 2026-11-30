@@ -338,6 +338,9 @@
   "search terminates on the map of Romania:"
   ((solution-actions (breadth-first-graph-search (make-romanian-problem)))
    '(Sibiu Fagaras Bucharest))
+  ((solution-actions (graph-search (make-romanian-problem :goal 'Fagaras)
+				   #'enqueue-at-end))
+   '(Sibiu Fagaras))
   ((setq p (make-romanian-problem)))
   ((depth-first-graph-search p) (eq (node-state *) 'Bucharest))
   ((problem-num-expanded p) (<= * 20))
@@ -345,17 +348,19 @@
   ((setq pour (breadth-first-graph-search
 	       (make-pour-problem :initial-state '(0 0) :capacities '(3 5)
 				  :goals '(4)))))
+  ((typep (make-pour-problem :initial-state '(0 0)) 'pour-problem) t)
   ((length (solution-actions pour)) 6)
   ((member 4 (node-state pour)) *)
   ((solution-actions (breadth-first-graph-search
 		      (make-pour-problem :initial-state '(2 4 3)
 					 :capacities '(8 16 32) :goals '(7))))
-   '((pour 1 2)))
+   (member * '(((pour 1 2)) ((pour 2 1))) :test #'equal))
   "Shortest paths on a 5x5 grid with a wall that leaves a gap at the top;"
   "a goal walled off on every side is unreachable."
   ((setq grid (make-grid-problem :initial-state '(0 0) :goal '(4 0)
 				 :width 5 :height 5
 				 :obstacles '((2 0) (2 1) (2 2) (2 3)))))
+  ((typep grid 'grid-problem) t)
   ((node-g-cost (A*-search grid)) 12)
   ((node-g-cost (breadth-first-graph-search grid)) 12)
   ((every #'(lambda (node) (grid-passable? grid (node-state node)))
@@ -384,6 +389,9 @@
 			      :grid '((0 5 10 8) (-3 7 9 999) (1 2 5 11))))))
    '(0 2))
   ((setq peak-grid '((1 2 3) (2 3 4) (3 4 5))))
+  ((typep (make-peak-finding-problem :initial-state '(0 0) :grid peak-grid)
+	  'peak-finding-problem)
+   t)
   ((node-state (nth-value 1 (stochastic-hill-climbing-search
 			     (make-peak-finding-problem :initial-state '(0 0)
 							:grid peak-grid))))
