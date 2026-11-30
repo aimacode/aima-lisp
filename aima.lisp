@@ -232,7 +232,7 @@
 (def-aima-system multiagent ()
   "Code from Part V, Chapter 18: Multiagent Decision Making"
   ("multiagent" / "test-multiagent"
-   ("algorithms" / "joint-plans")
+   ("algorithms" / "joint-plans" "game-theory")
    ("domains" / "doubles-tennis")))
 
 (def-aima-system robotics (uncertainty)
