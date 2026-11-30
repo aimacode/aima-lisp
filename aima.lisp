@@ -148,34 +148,50 @@
 
 (def-aima-system utilities ()
   "Basic functions that are loaded every time, and used by many other systems."
-  ("utilities" / "utilities" "binary-tree" "queue" "cltl2" "test-utilities"))
+  ("utilities" / "utilities" "binary-tree" "queue" "cltl2"
+    "generators" "test-utilities"))
 
 (def-aima-system agents (utilities)
   "Code from Part I: Agents and Environments"
   ("agents" / "test-agents"
-   ("environments" / "basic-env" "grid-env" "vacuum" "wumpus")
-   ("agents" / "agent" "vacuum" "wumpus")
+   ("environments" / "basic-env" "grid-env" "vacuum" "wumpus"
+    "two-square-vacuum")
+   ("agents" / "agent" "vacuum" "wumpus"
+    "reflex-agents")
    ("algorithms" / "grid")))
 
 (def-aima-system search (agents)
   "Code from Part II: Problem Solving and Search"
   ("search" / "test-search" 
    ("algorithms" / "problems" "simple" "repeated" 
-    "csp" "ida" "iterative" "sma" "minimax")
+    "csp" "ida" "iterative" "sma" "minimax"
+    "csp-4e" "csp-arc" "csp-nary"
+    "rbfs" "bidirectional" "sma-star" "local-beam" "genetic" "and-or"
+    "mcts" "id-alpha-beta" "expectiminimax")
    ("environments" / "games" "prob-solve")
    ("domains" / "cannibals" "ttt" "cognac" "nqueens" "path-planning" 
-    "puzzle8" "route-finding" "tsp" "vacuum")
-   ("agents" / "ps-agents" "ttt-agent")))
+    "puzzle8" "route-finding" "tsp" "vacuum"
+    "map-coloring" "crossword" "kakuro" "cryptarithmetic"
+    "erratic-vacuum")
+   ("agents" / "ps-agents" "ttt-agent"
+    "online-agents" "mcts-agent")))
 
-(def-aima-system logic (agents)
+(def-aima-system logic (agents search)
   "Code from Part III: Logic, Inference, and Knowledge Representation"
    ("logic" / "test-logic"
-    ("algorithms" / "tell-ask" "unify" "normal" "prop" "horn" "fol" "infix")
-    ("environments" / "shopping")))
+    ("algorithms" / "tell-ask" "unify" "normal" "prop" "horn" "fol" "infix"
+     "pl-inference" "dpll" "walksat" "cdcl" "satplan" "unify-mm" "fol-fc"
+     "fol-resolution")
+    ("environments" / "shopping")
+    ("agents" / "hybrid-wumpus-agent")))
 
-(def-aima-system planning ()
+(def-aima-system planning (search logic)
   "Code from Part IV: Planning and Acting"
-   ("planning" / ))
+   ("planning" / "test-planning"
+    ("algorithms" / "pddl" "state-space" "graphplan" "encodings"
+     "hierarchical" "scheduling")
+    ("domains" / "air-cargo" "spare-tire" "blocks-world" "have-cake"
+     "go-to-sfo" "job-shop")))
 
 (def-aima-system uncertainty (agents)
   "Code from Part V: Uncertain Knowledge and Reasoning"

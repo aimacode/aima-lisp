@@ -64,4 +64,7 @@
   "Now destructuring-bind"
   ((destructuring-bind ((a . b) c &rest d &key e (f 5)) '((1 . 2) 3 :e 4)
      (list a b c d e f)) (equal * '(1 2 3 (:e 4) 4 5)))
+
+  "POWERS-OF-2: a generator, consumed one element at a time."
+  ((generator-take (make-powers-of-2) 5) '(1 2 4 8 16))
   )
