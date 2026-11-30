@@ -113,13 +113,20 @@
       (loop repeat iterations
             do (let ((old (mapcar #'(lambda (p) (cons (page-hub p) (page-authority p)))
                                   selected)))
-                 (dolist (p selected)
-                   (setf (page-authority p)
-                         (sum (remove nil (mapcar #'page-named (page-inlinks p)))
-                              #'page-hub))
-                   (setf (page-hub p)
-                         (sum (remove nil (mapcar #'page-named (page-outlinks p)))
-                              #'page-authority)))
+                 ;; all the authorities from the hubs, then all the hubs
+                 ;; from the new authorities
+                 (let ((authorities
+                         (mapcar #'(lambda (p)
+                                     (sum (remove nil (mapcar #'page-named (page-inlinks p)))
+                                          #'page-hub))
+                                 selected)))
+                   (mapc #'(lambda (p a) (setf (page-authority p) a)) selected authorities))
+                 (let ((hubs
+                         (mapcar #'(lambda (p)
+                                     (sum (remove nil (mapcar #'page-named (page-outlinks p)))
+                                          #'page-authority))
+                                 selected)))
+                   (mapc #'(lambda (p h) (setf (page-hub p) h)) selected hubs))
                  (normalize-pages selected)
                  (when (every #'(lambda (p ha)
                                   (and (< (abs (- (page-hub p) (car ha))) epsilon)
