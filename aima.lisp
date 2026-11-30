@@ -176,11 +176,14 @@
    ("agents" / "ps-agents" "ttt-agent"
     "online-agents" "mcts-agent")))
 
-(def-aima-system logic (agents)
+(def-aima-system logic (agents search)
   "Code from Part III: Logic, Inference, and Knowledge Representation"
    ("logic" / "test-logic"
-    ("algorithms" / "tell-ask" "unify" "normal" "prop" "horn" "fol" "infix")
-    ("environments" / "shopping")))
+    ("algorithms" / "tell-ask" "unify" "normal" "prop" "horn" "fol" "infix"
+     "pl-inference" "dpll" "walksat" "cdcl" "satplan" "unify-mm" "fol-fc"
+     "fol-resolution")
+    ("environments" / "shopping")
+    ("agents" / "hybrid-wumpus-agent")))
 
 (def-aima-system planning ()
   "Code from Part IV: Planning and Acting"
