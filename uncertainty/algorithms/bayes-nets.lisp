@@ -66,9 +66,9 @@
 
 ;;;; Exact Inference by Enumeration [Figure 13.11]
 
-(defun enumeration-ask (X e bn)
-  "The distribution of the query variable X given the evidence event E."
-  (flet ((q (x) (enumerate-all (bayes-net-nodes bn) (extend-event e X x))))
+(defun enumeration-ask (query e bn)
+  "The distribution of the QUERY variable given the evidence event E."
+  (flet ((q (value) (enumerate-all (bayes-net-nodes bn) (extend-event e query value))))
     (boolean-distribution (q t) (q nil))))
 
 (defun enumerate-all (nodes e)
@@ -155,19 +155,19 @@
         (cons (sum-out-factor variable (pointwise-product with)) without)
       without)))
 
-(defun elimination-ask (X e bn)
-  "The distribution of X given the evidence E, by variable elimination.
+(defun elimination-ask (query e bn)
+  "The distribution of the QUERY variable given the evidence E, by variable elimination.
   The variables are taken in reverse topological order."
   (let ((factors nil))
     (dolist (node (reverse (bayes-net-nodes bn)))
       (let ((V (bn-node-variable node)))
         (push (make-bn-factor node e) factors)
-        (unless (or (eq V X) (event-assigns? V e))
+        (unless (or (eq V query) (event-assigns? V e))
           (setf factors (sum-out V factors)))))
     (let ((product (pointwise-product factors)))
       (boolean-distribution
-       (factor-value product (list (cons X t)))
-       (factor-value product (list (cons X nil)))))))
+       (factor-value product (list (cons query t)))
+       (factor-value product (list (cons query nil)))))))
 
 ;;;; Approximate Inference by Sampling
 
@@ -183,14 +183,14 @@
   "Does SAMPLE agree with every value of the evidence E?"
   (every #'(lambda (pair) (eq (event-value (car pair) sample) (cdr pair))) e))
 
-(defun rejection-sampling (X e bn N)
-  "Estimate P(X | E) from N samples of the prior, rejecting those that
+(defun rejection-sampling (query e bn N)
+  "Estimate P(QUERY | E) from N samples of the prior, rejecting those that
   disagree with E [Figure 13.17]."
   (let ((count-t 0) (count-nil 0))
     (dotimes (j N)
-      (let ((x (prior-sample bn)))
-        (when (consistent-event? x e)
-          (if (event-value X x) (incf count-t) (incf count-nil)))))
+      (let ((sample (prior-sample bn)))
+        (when (consistent-event? sample e)
+          (if (event-value query sample) (incf count-t) (incf count-nil)))))
     (boolean-distribution count-t count-nil)))
 
 (defun weighted-sample (bn e)
@@ -207,13 +207,13 @@
                 event))))
     (values (reverse event) w)))
 
-(defun likelihood-weighting (X e bn N)
-  "Estimate P(X | E) from N samples weighted by the likelihood of the
+(defun likelihood-weighting (query e bn N)
+  "Estimate P(QUERY | E) from N samples weighted by the likelihood of the
   evidence [Figure 13.18]."
   (let ((weight-t 0) (weight-nil 0))
     (dotimes (j N)
-      (multiple-value-bind (x w) (weighted-sample bn e)
-        (if (event-value X x) (incf weight-t w) (incf weight-nil w))))
+      (multiple-value-bind (sample w) (weighted-sample bn e)
+        (if (event-value query sample) (incf weight-t w) (incf weight-nil w))))
     (boolean-distribution weight-t weight-nil)))
 
 (defun markov-blanket-probability (node event bn)
@@ -221,21 +221,21 @@
   (let ((variable (bn-node-variable node))
         (children (bn-children (bn-node-variable node) bn)))
     (flet ((score (value)
-             (let ((x (extend-event event variable value)))
-               (* (bn-probability node value x)
+             (let ((full (extend-event event variable value)))
+               (* (bn-probability node value full)
                   (reduce #'* (mapcar #'(lambda (child)
                                           (bn-probability
                                            child
-                                           (event-value (bn-node-variable child) x)
-                                           x))
+                                           (event-value (bn-node-variable child) full)
+                                           full))
                                       children))))))
       (let ((p-t (score t)) (p-nil (score nil)))
         (/ p-t (+ p-t p-nil))))))
 
-(defun gibbs-ask (X e bn N)
-  "Estimate P(X | E) by Gibbs sampling [Figure 13.20].  Each step samples
-  one nonevidence variable from its distribution given its Markov blanket,
-  cycling through the variables, and counts the value of X."
+(defun gibbs-ask (query e bn N)
+  "Estimate P(QUERY | E) by Gibbs sampling [Figure 13.20].  Each step
+  samples one nonevidence variable from its distribution given its Markov
+  blanket, cycling through the variables, and counts the value of QUERY."
   (let* ((nonevidence (remove-if #'(lambda (node)
                                      (event-assigns? (bn-node-variable node) e))
                                  (bayes-net-nodes bn)))
@@ -249,5 +249,5 @@
         (setf state (extend-event state (bn-node-variable node)
                                   (sample-boolean
                                    (markov-blanket-probability node state bn))))
-        (if (event-value X state) (incf count-t) (incf count-nil))))
+        (if (event-value query state) (incf count-t) (incf count-nil))))
     (boolean-distribution count-t count-nil)))
