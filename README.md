@@ -19,7 +19,7 @@ sbcl --non-interactive \
 
 ## Index of algorithms
 
-This was the original code base of the book (1995), written for its earlier editions (the last version is from 2002), and it is no longer kept up to date. The table lists what it implements; the Figure column gives the figure of the 4th edition when the algorithm has one, and `—` otherwise. The tests are the examples of each subsystem.
+This was the original code base of the book (1995), written for its earlier editions (the last version is from 2002); the algorithms of the 4th edition have since been added next to the original code. The table lists what it implements; the Figure column gives the figure of the 4th edition when the algorithm has one, and `—` otherwise. The tests are the examples of each subsystem.
 
 | Figure | Name (in 4th edition) | Code | Tests |
 |:-------|:----------------------|:-----|:------|
@@ -89,7 +89,7 @@ This was the original code base of the book (1995), written for its earlier edit
 | 9.3 | FOL-FC-ASK | [`fol-fc-ask`](logic/algorithms/fol-fc.lisp) | [`test-logic`](logic/test-logic.lisp) |
 | 9.6 | FOL-BC-ASK | [`back-chain-each`](logic/algorithms/horn.lisp) | [`test-logic`](logic/test-logic.lisp) |
 | 9.8 | APPEND | [`prolog-append`](logic/algorithms/fol-fc.lisp) | [`test-logic`](logic/test-logic.lisp) |
-| — | First-order resolution | [`prove-by-refutation`](logic/algorithms/fol.lisp) | [`test-logic`](logic/test-logic.lisp) |
+| — | Queries to a first-order KB by resolution | [`ask-each` on a `fol-kb`](logic/algorithms/fol.lisp) | [`test-logic`](logic/test-logic.lisp) |
 | — | First-order resolution with set of support, unit preference and factoring | [`fol-resolution`](logic/algorithms/fol-resolution.lisp) | [`test-logic`](logic/test-logic.lisp) |
 | — | Demodulation and paramodulation | [`demodulate`, `paramodulate`](logic/algorithms/fol-resolution.lisp) | [`test-logic`](logic/test-logic.lisp) |
 | — | Infix syntax for logic sentences | [`->prefix`](logic/algorithms/infix.lisp) | [`test-logic`](logic/test-logic.lisp) |
