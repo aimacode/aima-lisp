@@ -229,7 +229,8 @@
    ("language" / "test-language"
     ("algorithms" / "chart-parse")
     ("domains" / "grammars" )
-    ("algorithms" / "cyk-parse" "ngrams" "information-retrieval")
+    ("algorithms" / "cyk-parse" "ngrams" "information-retrieval" "decoders"
+     "parsing-search")
     ("domains" / "prob-grammars" "corpus")))
 
 (def-aima-system multiagent ()

@@ -119,4 +119,56 @@
    ((hits "inherit" web)
     (and (equal (page-address (the-biggest #'page-authority *)) "D")
          (equal (page-address (the-biggest #'page-hub *)) "E")))
+
+   "The chart (Figure 23.4) of a sentence of E0 has one complete S edge"
+   "spanning it, and a non-sentence has none."
+   ((setq chart (chart-parse '(I smell a stench) *E0*)))
+   ((let ((*grammar* *E0*)) (mapcar #'edge->tree (spanning-edges chart)))
+    '((S (NP (PRONOUN I))
+         (VP (VP (VERB SMELL)) (NP (ARTICLE A) (NOUN STENCH))))))
+   ((let ((*grammar* *E0*)) (spanning-edges (chart-parse '(smell I) *E0*))) 'nil)
+   "The CYK table of 'the robot is good': the best NP spans words 0..1"
+   "with probability 0.6 x 0.5 x 0.4, and the S the whole sentence."
+   ((multiple-value-list (cyk-parse '(the robot is good) *e-prob-chomsky*))
+    (destructuring-bind (tt p) *
+      (and (equal (gethash '(NP 0 1) tt) '(NP (Article the) (Noun robot)))
+           (approximately-equal (gethash '(NP 0 1) p) 0.12 1e-6)
+           (approximately-equal (gethash '(VP 2 3) p) 0.125 1e-6)
+           (approximately-equal (gethash '(S 0 3) p) 0.015 1e-6)
+           (null (gethash '(S 0 1) tt)))))
+   "A probabilistic grammar: the lexical rules of a word, and a new grammar."
+   ((pcfg-lexical-rules *e-prob-chomsky* 'robot) '((Noun . 0.4)))
+   ((pcfg-p (make-pcfg :lexicon '((A x 1.0)) :rules nil)) *)
+   ((multiple-value-list
+     (cyk-best-parse '(x y) (make-pcfg :lexicon '((A x 1) (B y 1/2) (B x 1/2))
+                                       :rules '((S A B 1/2) (S B B 1/2)))))
+    '((S (A x) (B y)) 1/4))
+   "Parsing as search: bottom-up A* and beam search with the E0 grammar."
+   ((astar-search-parsing '(I smell a stench) *E0*)
+    (and (equal (first *) '((I smell a stench)))
+         (equal (car (last *)) '(nil S))))
+   ((astar-search-parsing '(smell I) *E0*) 'nil)
+   ((beam-search-parsing '(the wumpus is in 2 2) *E0*)
+    (and (equal (first *) '((the wumpus is in 2 2)))
+         (equal (car (last *)) '(nil S))))
+   ((beam-search-parsing '(smell I) *E0*) 'nil)
+   "A character n-gram model: each word is preceded by a space."
+   ((setq char-model (make-ngram-char-model 2 '("the" "then"))))
+   ((ngram-model-total char-model) 7)
+   ((ngram-probability char-model (list #\t #\h)) 2/7)
+   ((ngram-conditional-probability char-model (list #\h) #\e) 1)
+   ((ngram-probability char-model (list #\Space #\t)) 2/7)
+   "Decoding ciphers with the letter bigrams of Flatland (from aima-data)."
+   ((setq flatland (make-bigram-letter-model (read-aima-data-text "EN-text/flatland.txt"))))
+   ((shift-encode "abc z" 1) "bcd a")
+   ((rot13 (rot13 "Hello")) "Hello")
+   ((shift-decode (shift-encode "The quick brown fox jumps over the lazy dog" 7) flatland)
+    "The quick brown fox jumps over the lazy dog")
+   ((setq plaintext (canonical-text "It is a truth universally acknowledged, that a single
+man in possession of a good fortune, must be in want of a wife. However little known
+the feelings or views of such a man may be on his first entering a neighbourhood,
+this truth is so well fixed in the minds of the surrounding families, that he is
+considered the rightful property of some one or other of their daughters.")))
+   ((permutation-decode (substitute-letters plaintext "gqxobfvkjnzmdiwuacyptlersh") flatland)
+    (> (/ (count t (map 'list #'char= * plaintext)) (length plaintext)) 0.95))
    )
