@@ -1,4 +1,4 @@
-# `aima-lisp` [![tests](https://github.com/aimacode/aima-lisp/actions/workflows/tests.yml/badge.svg)](https://github.com/aimacode/aima-lisp/actions/workflows/tests.yml) [![license](https://img.shields.io/github/license/aimacode/aima-lisp)](LICENSE)
+# aima-lisp [![tests](https://github.com/aimacode/aima-lisp/actions/workflows/tests.yml/badge.svg)](https://github.com/aimacode/aima-lisp/actions/workflows/tests.yml) [![license](https://img.shields.io/github/license/aimacode/aima-lisp)](LICENSE)
 
 Common Lisp code for the book *[Artificial Intelligence: A Modern Approach](https://aima.cs.berkeley.edu)*.
 
