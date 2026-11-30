@@ -235,10 +235,15 @@
    ("algorithms" / "joint-plans")
    ("domains" / "doubles-tennis")))
 
+(def-aima-system robotics (uncertainty)
+  "Code from Part VII, Chapter 26: Robotics"
+  ("robotics" / "test-robotics"
+   ("algorithms" / "mcl")))
+
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
   agents search logic planning uncertainty learning language
-  multiagent)
+  multiagent robotics)
 
 (def-aima-system everything ()
   "All the code, including the utilities"
