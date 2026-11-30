@@ -34,11 +34,15 @@
 (defun depth-limited-search (problem &optional (limit infinity)
                                      (node (create-start-node problem)))
   "Search depth-first, but only up to LIMIT branches deep in the tree."
-  (cond ((goal-test problem node) node)
+  ;; The goal test takes the node's state, and a cut-off in one branch
+  ;; does not stop the search of the remaining branches. [Fig. 3.12]
+  (cond ((goal-test problem (node-state node)) node)
         ((>= (node-depth node) limit) :cut-off)
-        (t (for each n in (expand node problem) do
-		(let ((solution (depth-limited-search problem limit n)))
-		  (when solution (RETURN solution)))))))
+        (t (let ((cut-off? nil))
+	     (dolist (n (expand node problem) (if cut-off? :cut-off nil))
+	       (let ((solution (depth-limited-search problem limit n)))
+		 (cond ((eq solution :cut-off) (setf cut-off? t))
+		       (solution (RETURN solution)))))))))
 
 ;;;; Search Algorithms That Use Heuristic Information
 
