@@ -85,4 +85,11 @@
 
   "POWERS-OF-2: a generator, consumed one element at a time."
   ((generator-take (make-powers-of-2) 5) '(1 2 4 8 16))
+
+  "Binary search trees, ordered by a key."
+  ((setq tree (create-sorted-tree '(5 3 8 1) #'identity)) *)
+  ((least-key tree) (equal * 1))
+  ((largest-key tree) (equal * 8))
+  ((pop-least-element tree) (equal * 1))
+  ((least-key tree) (equal * 3))
   )

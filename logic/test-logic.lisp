@@ -375,4 +375,7 @@
   ((fol-subsumes? '((P A)) '((P B) (Q A))) 'nil)
   ((fol-subsumes? '((P $x) (Q $x)) '((P A) (Q B))) 'nil)
   ((fol-subsumes? '((not (P $x))) '((not (P F)) (R))) 't)
+
+  "The shopping world, a grid environment with a supermarket."
+  ((shopping-world-p (make-shopping-world)) 't)
   )
