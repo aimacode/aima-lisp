@@ -165,12 +165,16 @@
   ("search" / "test-search" 
    ("algorithms" / "problems" "simple" "repeated" 
     "csp" "ida" "iterative" "sma" "minimax"
-    "csp-4e" "csp-arc" "csp-nary")
+    "csp-4e" "csp-arc" "csp-nary"
+    "rbfs" "bidirectional" "sma-star" "local-beam" "genetic" "and-or"
+    "mcts" "id-alpha-beta" "expectiminimax")
    ("environments" / "games" "prob-solve")
    ("domains" / "cannibals" "ttt" "cognac" "nqueens" "path-planning" 
     "puzzle8" "route-finding" "tsp" "vacuum"
-    "map-coloring" "crossword" "kakuro" "cryptarithmetic")
-   ("agents" / "ps-agents" "ttt-agent")))
+    "map-coloring" "crossword" "kakuro" "cryptarithmetic"
+    "erratic-vacuum")
+   ("agents" / "ps-agents" "ttt-agent"
+    "online-agents" "mcts-agent")))
 
 (def-aima-system logic (agents)
   "Code from Part III: Logic, Inference, and Knowledge Representation"

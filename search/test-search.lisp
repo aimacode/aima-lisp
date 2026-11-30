@@ -212,4 +212,88 @@
   ((setq ncsp (make-kakuro-csp *kakuro2*)))
   ((ac-search-solver ncsp)
    (and (= (length *) 8) (nary-csp-consistent? ncsp *)))
+
+  "The 4th edition search algorithms of chapters 3-5."
+  "Depth-limited and iterative deepening search [Fig. 3.12]:"
+  ((depth-limited-search (make-romanian-problem) 2) :cut-off)
+  ((solution-actions (iterative-deepening-search (make-romanian-problem)))
+   '(Sibiu Fagaras Bucharest))
+  "Bidirectional best-first search [Fig. 3.14], with f = g (bidirectional"
+  "uniform-cost search) and with f = g + h (bidirectional A*):"
+  ((solution-actions (bidirectional-search (make-romanian-problem)))
+   '(Sibiu Rimnicu Pitesti Bucharest))
+  ((node-g-cost (bidirectional-search (make-romanian-problem))) 418)
+  ((node-g-cost (bidirectional-a*-search (make-romanian-problem))) 418)
+  ((node-g-cost (bibf-search (make-romanian-problem) #'node-f-cost
+			     (reverse-problem (make-romanian-problem))
+			     #'node-f-cost))
+   418)
+  "Recursive best-first search [Fig. 3.22] and SMA* [Section 3.5.5]:"
+  ((solution-actions (recursive-best-first-search (make-romanian-problem)))
+   '(Sibiu Rimnicu Pitesti Bucharest))
+  ((solve (make-romanian-problem) 'recursive-best-first-search) *)
+  ((solution-actions (sma*-search (make-romanian-problem) 100))
+   '(Sibiu Rimnicu Pitesti Bucharest))
+  ((node-g-cost (sma*-search (make-romanian-problem) 8)) 418)
+  "With memory for 3 nodes no solution fits:"
+  ((sma*-search (make-romanian-problem) 3) (null *))
+  ((compare-search-algorithms #'make-romanian-problem
+			      '(A*-search recursive-best-first-search
+				bidirectional-search bidirectional-a*-search
+				sma*-search)
+			      :n 1))
+  "Local beam search [Section 4.1.3] and the genetic algorithm [Fig. 4.7]:"
+  ((node-state (nth-value 1 (local-beam-search (make-romanian-problem))))
+   'Bucharest)
+  ((genetic-algorithm
+    (genetic-init-population 8 '(R G) 4)
+    #'(lambda (c)
+	(count-if #'(lambda (edge)
+		      (not (eq (nth (first edge) c) (nth (second edge) c))))
+		  '((0 1) (0 3) (1 2) (2 3))))
+    :gene-pool '(R G) :f-thres 4)
+   (member * '((R G R G) (G R G R)) :test #'equal))
+  ((genetic-algorithm (genetic-init-population 100 (iota 8) 8)
+		      #'genetic-queens-fitness :gene-pool (iota 8) :f-thres 25)
+   (>= (genetic-queens-fitness *) 25))
+  "AND-OR search [Fig. 4.10] in the erratic vacuum world [Fig. 4.9]:"
+  ((setq plan (and-or-graph-search (make-erratic-vacuum-problem))) *)
+  ((first plan) 'suck)
+  ((and-or-plan-succeeds? (make-erratic-vacuum-problem) '(A dirty dirty) plan)
+   *)
+  ((every #'(lambda (s)
+	      (let ((p (make-erratic-vacuum-problem :initial-state s)))
+		(and-or-plan-succeeds? p s (and-or-graph-search p))))
+	  '((A dirty dirty) (B dirty dirty) (A clean dirty) (B clean dirty)
+	    (A dirty clean) (B dirty clean) (A clean clean) (B clean clean)))
+   *)
+  "Online DFS [Fig. 4.20] and LRTA* [Fig. 4.23] agents in the"
+  "one-dimensional state space of [Fig. 4.23]:"
+  ((setq p (make-one-dim-state-space-problem)))
+  ((funcall (make-lrta*-agent-program p) 'state3) 'right)
+  ((funcall (make-online-dfs-agent-program p) 'state5) (null *))
+  ((run-online-agent (make-online-dfs-agent-program p) p) 'state5)
+  ((run-online-agent (make-lrta*-agent-program p) p) 'state5)
+  ((setq p (make-one-dim-state-space-problem :initial-state 'state1)))
+  ((run-online-agent (make-online-dfs-agent-program p) p) 'state5)
+  ((run-online-agent (make-lrta*-agent-program p) p) 'state5)
+  "Expectiminimax [Section 5.5] on a small tree with chance nodes:"
+  ((expectiminimax-decision (make-small-chance-game-tree)) 'a2)
+  ((expectiminimax-value (make-small-chance-game-tree) 'a)
+   (< (abs (- * 18.1)) 0.001))
+  ((expectiminimax-decision (make-small-chance-game-tree '(2 3 1 4 1 2 4 5)))
+   'a1)
+  "Iterative deepening alpha-beta [Section 5.3.2] and Monte Carlo tree"
+  "search [Fig. 5.11] find the winning move of X in tic-tac-toe:"
+  ((setq ttt (make-ttt-game)))
+  ((setq s (make-game-state
+	    :board (make-array '(3 3) :initial-contents
+			       '((X X -) (O O -) (- - -)))
+	    :players '(X O))))
+  ((iterative-deepening-alpha-beta-decision s ttt #'ttt-eval :max-depth 3)
+   '(0 2))
+  ((monte-carlo-tree-search s ttt 1000) '(0 2))
+  ((run-game (make-ttt-game) :agents '(mcts-game-agent random-game-agent)))
+  ((run-game (make-ttt-game)
+	     :agents '(id-alpha-beta-ttt-agent random-game-agent)))
   )
