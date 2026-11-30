@@ -161,10 +161,12 @@
   "Code from Part II: Problem Solving and Search"
   ("search" / "test-search" 
    ("algorithms" / "problems" "simple" "repeated" 
-    "csp" "ida" "iterative" "sma" "minimax")
+    "csp" "ida" "iterative" "sma" "minimax"
+    "csp-4e" "csp-arc" "csp-nary")
    ("environments" / "games" "prob-solve")
    ("domains" / "cannibals" "ttt" "cognac" "nqueens" "path-planning" 
-    "puzzle8" "route-finding" "tsp" "vacuum")
+    "puzzle8" "route-finding" "tsp" "vacuum"
+    "map-coloring" "crossword" "kakuro" "cryptarithmetic")
    ("agents" / "ps-agents" "ttt-agent")))
 
 (def-aima-system logic (agents)
