@@ -81,7 +81,7 @@
 
 (defun angelic-effect-sets (effects)
   "All the ordinary effects (lists of literals) that the angelic EFFECTS
-  allow, e.g. ((A) (possibly-delete (B))) allows ((A (not (B))) (A))."
+  allow, e.g. ((A) (possibly-delete (B))) allows ((A) (not (B))) and ((A))."
   (if (null effects)
       (list nil)
     (let ((rest (angelic-effect-sets (rest effects)))
