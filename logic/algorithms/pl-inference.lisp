@@ -152,13 +152,20 @@
   (when (pl-fc-entails kb query)
     (funcall fn +no-bindings+)))
 
+(defun pl-premises (rule)
+  "The atoms on the left of the implication RULE.  The infix reader nests
+  binary conjunctions, as (and (and A B) C), so they are flattened."
+  (labels ((flatten (s)
+	     (if (eq (op s) 'and) (mappend #'flatten (args s)) (list s))))
+    (flatten (arg1 rule))))
+
 (defun pl-definite-clause-p (sentence)
   "Is the sentence an atom, or an implication from a conjunction of atoms
   to an atom?"
   (flet ((atom? (s) (and s (atomic-clause? s) (not (member s '(true false))))))
     (or (atom? sentence)
 	(and (eq (op sentence) '=>)
-	     (every #'atom? (conjuncts (arg1 sentence)))
+	     (every #'atom? (pl-premises sentence))
 	     (atom? (arg2 sentence))))))
 
 (defun pl-fc-entails (kb q)
@@ -173,13 +180,13 @@
 	 (inferred (make-hash-table :test #'equal))
 	 (agenda (remove-if #'(lambda (c) (eq (op c) '=>)) clauses)))
     (dolist (rule rules)
-      (setf (gethash rule count) (length (conjuncts (arg1 rule)))))
+      (setf (gethash rule count) (length (pl-premises rule))))
     (loop (when (null agenda) (return nil))
 	  (let ((p (pop agenda)))
 	    (when (equal p q) (return t))
 	    (unless (gethash p inferred)
 	      (setf (gethash p inferred) t)
 	      (dolist (rule rules)
-		(when (member p (conjuncts (arg1 rule)) :test #'equal)
+		(when (member p (pl-premises rule) :test #'equal)
 		  (when (zerop (decf (gethash rule count)))
 		    (push (arg2 rule) agenda)))))))))

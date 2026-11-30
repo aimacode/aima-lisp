@@ -87,7 +87,7 @@
 
   "Angelic search, with the angelic description of Go(Home, SFO):"
   ((angelic-effect-sets '((A) (possibly-delete (B))))
-   '((A (not (B))) (A)))
+   '(((A) (not (B))) ((A))))
   ((length (angelic-effect-sets '((possibly-add-or-delete (A))
 				  (possibly-add-or-delete (C)))))
    9)
