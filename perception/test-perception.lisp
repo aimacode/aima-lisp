@@ -16,8 +16,8 @@
    '((0 0 9 9 0 0) (0 0 9 9 0 0) (0 0 9 9 0 0) (0 0 9 9 0 0)))
   "Optical flow: the second frame is the first moved 1 row down and 2"
   "columns right; the sum of squared differences finds the displacement."
-  ((setq frame1 (map-image #'(lambda (i j) (+ (* 5 i) j)) (make-array '(4 5)))))
-  ((setq frame2 (map-image #'(lambda (i j) (aref frame1 (mod (- i 1) 4) (mod (- j 2) 5)))
+  ((setq frame1 (map-image #'(lambda (i j) (+ (* 8 i) j)) (make-array '(8 8)))))
+  ((setq frame2 (map-image #'(lambda (i j) (aref frame1 (mod (- i 1) 8) (mod (- j 2) 8)))
                            frame1)))
   ((multiple-value-list (sum-squared-difference frame1 frame2)) '((1 2) 0))
   ((multiple-value-list (sum-squared-difference frame1 frame1)) '((0 0) 0))
