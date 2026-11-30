@@ -14,16 +14,26 @@
 
 ;;;;  Vacuum problem generator, and vacuum domain functions
 
+(defstructure (vacuum-problem (:include problem)
+			     (:constructor create-vacuum-problem))
+  "A vacuum world: the agent must clean every dirty square, go back home
+  and switch itself off.")
+
 (defun vacuum-problem (m n &optional (dirt nil) (dirt-probability 0.2))
-  "Create a Vacuum World problem."
-  (make-problem
-   :initial-state      (vacuum-initial-state m n dirt dirt-probability)
-   :successor-fn       #'vacuum-successors
-   :goal-test          #'vacuum-goalp
-   :h-cost-fn          #'(lambda (state)
-			   (* 2 (length (vacuum-state-dirt state))))
-   :domain             "vacuum world"
-   ))
+  "Create a Vacuum World problem of M by N squares, with DIRT (a list of
+  locations) or, if none is given, random dirt."
+  (create-vacuum-problem
+   :initial-state (vacuum-initial-state m n dirt dirt-probability)))
+
+(defmethod successors ((problem vacuum-problem) state)
+  (vacuum-successors state))
+
+(defmethod goal-test ((problem vacuum-problem) state)
+  (vacuum-goalp state))
+
+(defmethod h-cost ((problem vacuum-problem) state)
+  "Each dirty square needs at least a move and a suck."
+  (* 2 (length (vacuum-state-dirt state))))
 
 (defun vacuum-initial-state (m n dirt dirt-probability)
   (make-vacuum-state :orientation (@ 1 0)

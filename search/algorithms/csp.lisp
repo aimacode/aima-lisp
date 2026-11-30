@@ -29,10 +29,13 @@
 
 (defmethod goal-test ((problem csp-problem) node-or-state)
   "STATE is a goal if all variables are assigned legally."
-  (let ((state (if (node-p node-or-state) (node-state node-or-state) 
-		 node-or-state)))
-    (and (null (CSP-state-unassigned state));; The state is legal
-	 (CSP-legal-statep state))))
+  (CSP-goalp (if (node-p node-or-state) (node-state node-or-state)
+	       node-or-state)))
+
+(defun CSP-goalp (state)
+  "Are all the variables of STATE assigned, and legally?"
+  (and (null (CSP-state-unassigned state))
+       (CSP-legal-statep state)))
 
 (defmethod successors  ((problem CSP-problem) s)
   (let ((unassigned (CSP-state-unassigned s))

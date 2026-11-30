@@ -33,6 +33,10 @@
   "Let's just see the actions:"
   ((solution-actions (A*-search (make-romanian-problem)))
    '(Sibiu Rimnicu Pitesti Bucharest))
+  "The vacuum world as a search problem: clean, go home, switch off."
+  ((setq actions (solution-actions (A*-search (vacuum-problem 2 2 (list (@ 1 0)))))) *)
+  ((member 'suck actions) *)
+  ((car (last actions)) 'shut-off)
   "Now on a random map:"
   ((solve (make-route-finding-problem)))
 
