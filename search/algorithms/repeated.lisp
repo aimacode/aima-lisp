@@ -80,6 +80,33 @@
 	 eval-fn))))
 
 
+;;;; Graph Search
+
+;;; GRAPH-SEARCH is GENERAL-SEARCH with an explored set: a node whose state
+;;; has already been expanded is not expanded again, so the search ends on
+;;; any finite state space.
+
+(defun graph-search (problem queuing-fn)
+  "Like GENERAL-SEARCH, but expand each state at most once.  The goal test
+  is applied when a node is selected for expansion. [Fig. 3.7]"
+  (let ((nodes (make-initial-queue problem queuing-fn))
+	(explored (make-hash-table :test #'equal))
+	node)
+    (loop (if (empty-queue? nodes) (RETURN nil))
+	  (setq node (remove-front nodes))
+	  (if (goal-test problem (node-state node)) (RETURN node))
+	  (unless (gethash (node-state node) explored)
+	    (setf (gethash (node-state node) explored) t)
+	    (funcall queuing-fn nodes (expand node problem))))))
+
+(defun breadth-first-graph-search (problem)
+  "Breadth-first search that expands each state at most once."
+  (graph-search problem #'enqueue-at-end))
+
+(defun depth-first-graph-search (problem)
+  "Depth-first search that expands each state at most once."
+  (graph-search problem #'enqueue-at-front))
+
 ;;;; Auxiliary Functions
 
 (defun looping-node? (node &optional (depth infinity))

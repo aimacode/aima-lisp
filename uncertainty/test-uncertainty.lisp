@@ -200,4 +200,163 @@
   ((> (utility-of-belief pomdp-u '(0 1)) (utility-of-belief pomdp-u '(1 0))) *)
   ((pomdp-update-belief two-state-pomdp '(0.5 0.5) 'stay 0)
    (approximately-equal * '(0.6 0.4) 1e-6))
+
+  "Value iteration [Fig. 17.6] gives the utilities of Fig. 17.3 for the"
+  "4x3 world, and the policy of Fig. 17.2."
+  ((setq U4x3 (value-iteration *4x3-mdp*)))
+  ((mapcar #'(lambda (s) (gethash s U4x3))
+           '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1)))
+   (approximately-equal * '(0.705 0.762 0.812 0.655 0.868 0.611 0.660 0.918
+                            0.388)
+                        0.001))
+  ((setq P4x3 (optimal-policy U4x3 (mdp-model *4x3-mdp*) (mdp-rewards *4x3-mdp*))))
+  ((mapcar #'(lambda (s) (caar (gethash s P4x3)))
+           '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1)))
+   '(up up right left right left up right left))
+  "Policy evaluation [Section 17.2.2] of the optimal policy gives the same"
+  "utilities, and policy iteration [Fig. 17.9] keeps that policy."
+  ((value-determination P4x3 (copy-hash-table (mdp-rewards *4x3-mdp*) #'identity)
+                        (mdp-model *4x3-mdp*) (mdp-rewards *4x3-mdp*))
+   (approximately-equal (gethash '(1 1) *) 0.705 0.001))
+  ((policy-iteration *4x3-mdp* U4x3)
+   (equal (mapcar #'(lambda (s) (caar (gethash s *))) '((1 1) (3 1) (3 3)))
+          '(up left right)))
+  "A small MDP in which every policy ends: from A, Safe leads to B, whence"
+  "Go wins with probability 0.8; Risky wins or loses with even odds."
+  ((setq small-mdp (alists->mdp '((A (safe ((B 1.0)))
+                                     (risky ((win 0.5) (lose 0.5))))
+                                  (B (go ((win 0.8) (lose 0.2)))))
+                                '((A -0.1) (B -0.1) (win 1) (lose -1))
+                                :initial-state 'A :terminal-states '(win lose))))
+  ((setq U (value-iteration small-mdp)))
+  ((list (gethash 'A U) (gethash 'B U)) (approximately-equal * '(0.4 0.5) 1e-4))
+  ((setq P (make-hash-table :test #'equal)))
+  ((progn (setf (gethash 'A P) '((risky 1.0)) (gethash 'B P) '((go 1.0)))
+          (setq U (value-determination P (copy-hash-table (mdp-rewards small-mdp)
+                                                          #'identity)
+                                       (mdp-model small-mdp)
+                                       (mdp-rewards small-mdp)))
+          (list (gethash 'A U) (gethash 'B U)))
+   (approximately-equal * '(-0.1 0.5) 1e-4))
+  "Policy iteration starts from Risky (the best move on the rewards alone)"
+  "and switches to Safe."
+  ((caar (gethash 'A (policy-iteration small-mdp))) 'safe)
+
+  "Dynamic decision networks (Section 17.4.3): lookahead in the two-state"
+  "POMDP goes to state 1, and then stays there."
+  ((setq ddn-pomdp
+         (make-pomdp :states '(0 1) :actions '(stay go) :percepts '(0 1)
+                     :transition #'(lambda (s a s2)
+                                     (if (eq (= s s2) (eq a 'stay)) 0.9 0.1))
+                     :sensor #'(lambda (e s) (if (= e s) 0.6 0.4))
+                     :reward #'(lambda (s) s)
+                     :gamma 0.9)))
+  ((multiple-value-list (ddn-lookahead ddn-pomdp '(1 0) 2))
+   (and (eq (first *) 'go) (approximately-equal (second *) 0.81 1e-6)))
+  ((ddn-lookahead ddn-pomdp '(0 1) 2) 'stay)
+  ((ddn-lookahead ddn-pomdp '(0.9 0.1) 3) 'go)
+
+  "Probability distributions [Section 12.3] and inference by enumeration of"
+  "the full joint distribution of Fig. 12.3: P(Cavity | toothache) = 0.6."
+  ((setq coin (make-prob-dist 'flip '((heads . 1) (tails . 1)))))
+  ((typep coin 'prob-dist) t)
+  ((prob-dist-probability coin 'heads) 1/2)
+  ((prob-dist-probability (prob-dist-normalize (prob-dist-set coin 'edge 1))
+                          'edge)
+   1/2)
+  ((prob-dist-values coin) '(heads tails edge))
+  ((prob-dist-table (enumerate-joint-ask 'cavity '((toothache . t))
+                                         *dentist-joint*))
+   (approximately-equal * '((t . 0.6) (nil . 0.4)) 1e-6))
+  ((prob-dist-table (enumerate-joint-ask 'cavity nil *dentist-joint*))
+   (approximately-equal * '((t . 0.2) (nil . 0.8)) 1e-6))
+  ((prob-dist-probability (enumerate-joint-ask 'toothache
+                                               '((cavity . t) (catch . nil))
+                                               *dentist-joint*)
+                          t)
+   (approximately-equal * 0.6 1e-6))
+
+  "A Bayes net built by BAYES-NET, with a three-valued variable: the"
+  "weather is sunny, rainy or cloudy, and the grass is wet."
+  ((setq weather-net (bayes-net '((weather () ((sunny . 0.7) (rainy . 0.2)
+                                               (cloudy . 0.1))
+                                   (sunny rainy cloudy))
+                                  (wet (weather) (((sunny) . 0.1)
+                                                  ((rainy) . 0.9)
+                                                  ((cloudy) . 0.3)))))))
+  ((bn-variables weather-net) '(weather wet))
+  ((enumeration-ask 'weather '((wet . t)) weather-net)
+   (approximately-equal * '((sunny . 0.25) (rainy . 0.6429) (cloudy . 0.1071))
+                        1e-4))
+  ((enumeration-ask 'wet nil weather-net)
+   (approximately-equal * '((t . 0.28) (nil . 0.72)) 1e-6))
+  "The burglary network in BIF gives the same answer as Figure 13.2:"
+  ((setq bif-net (read-bif "network burglary { }
+variable Burglary { type discrete [ 2 ] { True, False }; }
+variable Earthquake { type discrete [ 2 ] { True, False }; }
+variable Alarm { type discrete [ 2 ] { True, False }; }
+variable JohnCalls { type discrete [ 2 ] { True, False }; }
+variable MaryCalls { type discrete [ 2 ] { True, False }; }
+probability ( JohnCalls | Alarm ) { (True) 0.90, 0.10; (False) 0.05, 0.95; }
+probability ( MaryCalls | Alarm ) { (True) 0.70, 0.30; (False) 0.01, 0.99; }
+probability ( Alarm | Burglary, Earthquake ) {
+  (True, True) 0.95, 0.05; (True, False) 0.94, 0.06;
+  (False, True) 0.29, 0.71; (False, False) 0.001, 0.999; }
+probability ( Burglary ) { table 0.001, 0.999; }
+probability ( Earthquake ) { table 0.002, 0.998; }")))
+  ((length (bn-variables bif-net)) 5)
+  ((enumeration-ask 'burglary '((johncalls . true) (marycalls . true)) bif-net)
+   (approximately-equal * '((true . 0.2842) (false . 0.7158)) 1e-4))
+  "The car insurance network, read from aima-data: only adolescents can be"
+  "good students."
+  ((setq insurance (insurance-net)))
+  ((length (bn-variables insurance)) 27)
+  ((enumeration-ask 'socioecon nil insurance)
+   (approximately-equal * '((prole . 0.42) (middle . 0.36) (uppermiddle . 0.21)
+                            (wealthy . 0.01))
+                        1e-6))
+  ((enumeration-ask 'age '((goodstudent . true)) insurance)
+   (approximately-equal * '((adolescent . 1) (adult . 0) (senior . 0)) 1e-6))
+
+  "A hybrid network (Fig. 13.5): the density of the linear Gaussian Cost,"
+  "the probit of Buys, and P(buys | subsidy) = Phi(1 / sqrt(3)) = 0.7181"
+  "by likelihood weighting."
+  ((hybrid-bn-probability (third *crop-net*) 5 '((subsidy . t) (harvest . 10)))
+   (approximately-equal * 0.398942 1e-5))
+  ((hybrid-bn-probability (fourth *crop-net*) t '((cost . 6)))
+   (approximately-equal * 0.5 1e-6))
+  ((normal-cdf 1.96) (approximately-equal * 0.975 1e-4))
+  ((setq tiny-hybrid (hybrid-bayes-net '((x :gaussian () () ((() . (() 0 1))))
+                                         (y :probit () (x) ((() . (0 1))))))))
+  ((hybrid-likelihood-weighting 'y nil tiny-hybrid 10000)
+   (approximately-equal * '((t . 0.5) (nil . 0.5)) 0.03))
+  ((hybrid-likelihood-weighting 'buys '((subsidy . t)) *crop-net* 10000)
+   (approximately-equal * '((t . 0.7181) (nil . 0.2819)) 0.03))
+  ((hybrid-likelihood-weighting 'subsidy '((buys . t)) *crop-net* 10000)
+   (approximately-equal * '((t . 0.7181) (nil . 0.2819)) 0.03))
+
+  "The umbrella DBN unrolled for 2 slices: exact inference gives the"
+  "filtered and smoothed values of Section 14.2."
+  ((setq umbrella-net (dbn-unroll *umbrella-dbn* 2)))
+  ((typep *umbrella-dbn* 'dynamic-bayes-net) t)
+  ((bn-variables umbrella-net) '(rain_0 rain_1 umbrella_1 rain_2 umbrella_2))
+  ((enumeration-ask 'rain_2 '((umbrella_1 . t) (umbrella_2 . t)) umbrella-net)
+   (approximately-equal * '((t . 0.8834) (nil . 0.1166)) 1e-4))
+  ((enumeration-ask 'rain_1 '((umbrella_1 . t) (umbrella_2 . t)) umbrella-net)
+   (approximately-equal * '((t . 0.8834) (nil . 0.1166)) 1e-4))
+  "The structure of the umbrella HMM:"
+  ((typep *umbrella-hmm* 'hmm) t)
+  ((length (hmm-transition *umbrella-hmm*)) 2)
+
+  "A decision network (Section 16.5): with no forecast leave the umbrella"
+  "(expected utility 70), with a forecast of rain take it (58.71)."
+  ((typep *umbrella-decision-network* 'decision-network) t)
+  ((multiple-value-list
+    (decision-network-best-action *umbrella-decision-network* nil))
+   (and (eq (first *) 'leave) (approximately-equal (second *) 70 0.01)))
+  ((decision-network-expected-utility *umbrella-decision-network* 'take nil)
+   (approximately-equal * 35 0.01))
+  ((multiple-value-list
+    (decision-network-best-action *umbrella-decision-network* '((forecast . t))))
+   (and (eq (first *) 'take) (approximately-equal (second *) 58.71 0.01)))
   )

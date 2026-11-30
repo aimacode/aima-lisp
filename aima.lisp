@@ -172,7 +172,7 @@
    ("domains" / "cannibals" "ttt" "cognac" "nqueens" "path-planning" 
     "puzzle8" "route-finding" "tsp" "vacuum"
     "map-coloring" "crossword" "kakuro" "cryptarithmetic"
-    "erratic-vacuum")
+    "erratic-vacuum" "pour" "grid-problem" "peak-finding" "sudoku" "zebra")
    ("agents" / "ps-agents" "ttt-agent"
     "online-agents" "mcts-agent")))
 
@@ -183,13 +183,14 @@
      "pl-inference" "dpll" "walksat" "cdcl" "satplan" "unify-mm" "fol-fc"
      "fol-resolution")
     ("environments" / "shopping")
-    ("agents" / "hybrid-wumpus-agent")))
+    ("domains" / "map-coloring-sat")
+    ("agents" / "hybrid-wumpus-agent" "kb-agent")))
 
 (def-aima-system planning (search logic)
   "Code from Part IV: Planning and Acting"
    ("planning" / "test-planning"
     ("algorithms" / "pddl" "state-space" "graphplan" "encodings"
-     "hierarchical" "scheduling")
+     "hierarchical" "scheduling" "partial-order")
     ("domains" / "air-cargo" "spare-tire" "blocks-world" "have-cake"
      "go-to-sfo" "job-shop")))
 
@@ -201,7 +202,8 @@
    ("environments" / "mdp")
    ("algorithms" / "dp" "stats")
    ("algorithms" / "random-variables" "matrices" "bayes-nets" "hmm" "oupm"
-    "pomdp")
+    "pomdp" "probability" "read-bif" "hybrid-bayes-nets" "dbn"
+    "decision-networks")
    ("agents" / "decision-agents")
    ("domains" / "bayes-nets" "umbrella")))
 
