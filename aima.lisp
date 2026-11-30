@@ -185,9 +185,13 @@
     ("environments" / "shopping")
     ("agents" / "hybrid-wumpus-agent")))
 
-(def-aima-system planning ()
+(def-aima-system planning (search logic)
   "Code from Part IV: Planning and Acting"
-   ("planning" / ))
+   ("planning" / "test-planning"
+    ("algorithms" / "pddl" "state-space" "graphplan" "encodings"
+     "hierarchical" "scheduling")
+    ("domains" / "air-cargo" "spare-tire" "blocks-world" "have-cake"
+     "go-to-sfo" "job-shop")))
 
 (def-aima-system uncertainty (agents)
   "Code from Part V: Uncertain Knowledge and Reasoning"
