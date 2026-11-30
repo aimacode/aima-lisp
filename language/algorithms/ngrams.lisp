@@ -26,9 +26,13 @@
 
 (defun make-ngram-model (n words)
   "The n-gram model of the list of WORDS."
-  (let ((model (new-ngram-model :n n)))
-    (loop for tail on words
-          for remaining downfrom (length words)
+  (ngram-model-add (new-ngram-model :n n) words))
+
+(defun ngram-model-add (model tokens)
+  "Count the n-grams of the list TOKENS (words, or characters) in MODEL."
+  (let ((n (ngram-model-n model)))
+    (loop for tail on tokens
+          for remaining downfrom (length tokens)
           while (>= remaining n)
           do (let ((ngram (subseq tail 0 n)))
                (incf (gethash ngram (ngram-model-counts model) 0))
@@ -42,6 +46,14 @@
                    (push (cons (car (last ngram)) 1)
                          (gethash prefix (ngram-model-successors model)))))))
     model))
+
+(defun make-ngram-char-model (n words)
+  "The n-gram model of the characters of each of the WORDS (strings), each
+  preceded by a space to mark the beginning of a word (Section 23.1.3); the
+  n-grams are lists of characters."
+  (let ((model (new-ngram-model :n n)))
+    (dolist (word words model)
+      (ngram-model-add model (cons #\Space (coerce word 'list))))))
 
 (defun ngram-probability (model ngram)
   "The relative frequency of NGRAM (a list of N words) in the model."
