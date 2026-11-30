@@ -36,7 +36,7 @@
 
 (defun minimax-cutoff-decision (state game eval-fn limit)
   "Return the best action, according to backed-up evaluation down to LIMIT.
-  After we search LIMIT levels seep, we use EVAL-FN to provide an estimate
+  After we search LIMIT levels deep, we use EVAL-FN to provide an estimate
   of the true value of a state; thus the action may not actually be best."
   (car (the-biggest
         #'(lambda (a+s) 
@@ -46,7 +46,7 @@
 
 (defun minimax-cutoff-value (state game eval-fn limit)
   (cond ((game-over? game state) (terminal-values state))
-	((<= 0 limit) (funcall eval-fn state))
+	((<= limit 0) (funcall eval-fn state))
 	(t (right-rotate
 	    (the-biggest
 	     #'(lambda (values) (first (right-rotate values)))

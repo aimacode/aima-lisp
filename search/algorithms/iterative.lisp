@@ -23,6 +23,42 @@
 	 (return (values (goal-test problem current) current)))
        (setf current next)))))
 
+(defun stochastic-hill-climbing-search (problem)
+  "Hill climbing that moves to a successor chosen at random among those
+  with a lower h, rather than to the best one, until no successor is
+  better.  Return the solution node or nil, and the final node.
+  [Section 4.1.1]"
+  (let ((current (create-start-node problem)))
+    (loop
+     (let ((uphill (remove-if-not #'(lambda (node)
+				      (< (node-h-cost node)
+					 (node-h-cost current)))
+				  (expand current problem))))
+       (when (null uphill)
+	 (return (values (when (goal-test problem (node-state current))
+			   current)
+			 current)))
+       (setf current (random-element uphill))))))
+
+(defun first-choice-hill-climbing-search (problem &optional (tries 100))
+  "Stochastic hill climbing that draws successors at random, up to TRIES
+  times, and moves to the first one with a lower h; it stops when none is
+  found.  Return the solution node or nil, and the final node.
+  [Section 4.1.1]"
+  (let ((current (create-start-node problem)))
+    (loop
+     (let* ((successors (expand current problem))
+	    (better (when successors
+		      (loop repeat tries
+			    for node = (random-element successors)
+			    when (< (node-h-cost node) (node-h-cost current))
+			    return node))))
+       (when (null better)
+	 (return (values (when (goal-test problem (node-state current))
+			   current)
+			 current)))
+       (setf current better)))))
+
 (defun simulated-annealing-search (problem &optional
 					   (schedule (make-exp-schedule)))
   "Like hill-climbing-search, except that we pick a next node randomly;

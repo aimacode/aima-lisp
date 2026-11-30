@@ -300,4 +300,169 @@
   ((run-game (make-ttt-game) :agents '(mcts-game-agent random-game-agent)))
   ((run-game (make-ttt-game)
 	     :agents '(id-alpha-beta-ttt-agent random-game-agent)))
+
+  "Problems and problem-solving agents of chapter 3."
+  "The map of Romania [Fig. 3.1] and the 8-puzzle [Fig. 3.3]:"
+  ((length *romania-map*) 20)
+  ((road-distance (find-city 'Arad *romania-map*) 'Sibiu) 140)
+  ((8-puzzle-ref *8-puzzle-goal* 4) 0)
+  ((node-depth (A*-search (make-8-puzzle-problem
+			   :initial-state (move-blank (move-blank *8-puzzle-goal*
+								  4 1)
+						      1 0))))
+   2)
+  "A simple problem-solving agent [Fig. 3.1] reaches Bucharest:"
+  ((setq ps-env (problem->environment
+		 (make-romanian-problem :initial-state 'Arad :goal 'Bucharest))))
+  ((typep (first (environment-agents ps-env)) 'problem-solving-agent) t)
+  ((progn (setf (environment-stream ps-env) nil)
+	  (run-environment ps-env)
+	  (environment-state ps-env))
+   'Bucharest)
+  "Tree search [Fig. 3.7] (here breadth-first), and best-first search"
+  "[Fig. 3.7] with f = h (greedy) and f = g + h (A*):"
+  ((solution-actions (general-search (make-romanian-problem :goal 'Fagaras)
+				     #'enqueue-at-end))
+   '(Sibiu Fagaras))
+  ((solution-actions (best-first-search (make-romanian-problem)
+					#'node-h-cost))
+   '(Sibiu Fagaras Bucharest))
+  ((node-g-cost (best-first-search (make-romanian-problem) #'node-f-cost))
+   418)
+  "Depth-first tree search on the finite tree of 4-queens; 3-queens has"
+  "no solution:"
+  ((depth-first-search (make-nqueens-problem :n 4))
+   (and * (CSP-goalp (node-state *)) (= (node-depth *) 4)))
+  ((depth-first-search (make-nqueens-problem :n 3)) nil)
+  "Graph search [Fig. 3.7] expands each state once, so depth-first graph"
+  "search terminates on the map of Romania:"
+  ((solution-actions (breadth-first-graph-search (make-romanian-problem)))
+   '(Sibiu Fagaras Bucharest))
+  ((setq p (make-romanian-problem)))
+  ((depth-first-graph-search p) (eq (node-state *) 'Bucharest))
+  ((problem-num-expanded p) (<= * 20))
+  "The water pouring problem: measure 4 with jugs of 3 and 5."
+  ((setq pour (breadth-first-graph-search
+	       (make-pour-problem :initial-state '(0 0) :capacities '(3 5)
+				  :goals '(4)))))
+  ((length (solution-actions pour)) 6)
+  ((member 4 (node-state pour)) *)
+  ((solution-actions (breadth-first-graph-search
+		      (make-pour-problem :initial-state '(2 4 3)
+					 :capacities '(8 16 32) :goals '(7))))
+   '((pour 1 2)))
+  "Shortest paths on a 5x5 grid with a wall that leaves a gap at the top;"
+  "a goal walled off on every side is unreachable."
+  ((setq grid (make-grid-problem :initial-state '(0 0) :goal '(4 0)
+				 :width 5 :height 5
+				 :obstacles '((2 0) (2 1) (2 2) (2 3)))))
+  ((node-g-cost (A*-search grid)) 12)
+  ((node-g-cost (breadth-first-graph-search grid)) 12)
+  ((every #'(lambda (node) (grid-passable? grid (node-state node)))
+	  (solution-nodes (A*-search grid)))
+   t)
+  ((A*-search (make-grid-problem :initial-state '(0 0) :goal '(4 4)
+				 :width 5 :height 5
+				 :obstacles '((3 4) (4 3))))
+   nil)
+  ((node-g-cost (A*-search (make-grid-problem :initial-state '(0 0)
+					      :goal '(3 3) :width 5 :height 5
+					      :directions *directions8*)))
+   3)
+
+  "Local search [Section 4.1] for the highest peak of a grid: hill climbing"
+  "stops on a local maximum; on a grid with a single peak at (2 2) every"
+  "variant, and random-restart hill climbing, reaches it."
+  ((node-state (nth-value 1 (hill-climbing-search
+			     (make-peak-finding-problem
+			      :initial-state '(0 0)
+			      :grid '((0 5 10 20) (-3 7 11 5))))))
+   '(0 3))
+  ((node-state (nth-value 1 (hill-climbing-search
+			     (make-peak-finding-problem
+			      :initial-state '(0 0)
+			      :grid '((0 5 10 8) (-3 7 9 999) (1 2 5 11))))))
+   '(0 2))
+  ((setq peak-grid '((1 2 3) (2 3 4) (3 4 5))))
+  ((node-state (nth-value 1 (stochastic-hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid peak-grid))))
+   '(2 2))
+  ((node-state (nth-value 1 (first-choice-hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid peak-grid))))
+   '(2 2))
+  ((node-state (random-restart-search
+		#'(lambda ()
+		    (make-peak-finding-problem
+		     :initial-state (list (random 3) (random 3))
+		     :grid peak-grid))
+		5))
+   '(2 2))
+  "The erratic vacuum world [Fig. 4.9]: Suck on a dirty square may clean"
+  "the other one too."
+  ((typep (make-erratic-vacuum-problem) 'erratic-vacuum-problem) t)
+  ((nondeterministic-results (make-erratic-vacuum-problem) '(A dirty dirty)
+			     'suck)
+   '((A clean dirty) (A clean clean)))
+  "The online search problem of [Fig. 4.23], given as an explicit graph:"
+  ((setq p (make-one-dim-state-space-problem)))
+  ((typep p 'online-graph-problem) t)
+  ((online-actions p 'state2) '(right left))
+  ((h-cost p 'state1) 8)
+
+  "Minimax [Fig. 5.3], minimax with a depth cutoff and alpha-beta [Fig. 5.7]"
+  "find the winning move of X, and the move of O that blocks X."
+  ((setq ttt (make-ttt-game)))
+  ((typep ttt 'ttt-game) t)
+  ((typep (make-cognac-game) 'cognac-game) t)
+  ((setq s (make-game-state
+	    :board (make-array '(3 3) :initial-contents
+			       '((X X -) (O O -) (- - -)))
+	    :players '(X O))))
+  ((minimax-decision s ttt) '(0 2))
+  ((minimax-cutoff-decision s ttt #'ttt-eval 2) '(0 2))
+  ((alpha-beta-decision s ttt #'ttt-eval) '(0 2))
+  ((alpha-beta-cutoff-decision s ttt #'ttt-eval 3) '(0 2))
+  ((setq s (make-game-state
+	    :board (make-array '(3 3) :initial-contents
+			       '((X X -) (O - -) (- - O)))
+	    :players '(O X))))
+  ((minimax-decision s ttt) '(0 2))
+  ((minimax-cutoff-decision s ttt #'ttt-eval 2) '(0 2))
+  ((alpha-beta-decision s ttt #'ttt-eval) '(0 2))
+  "A game with chance nodes is given as an explicit tree:"
+  ((typep (make-small-chance-game-tree) 'chance-game-tree) t)
+
+  "CSPs of chapter 6.  The arc heuristics pick the next arc to revise:"
+  ((setq csp (make-csp :domains '((A 1 2 3) (B 1 2 3) (C 1))
+		       :neighbors (parse-neighbors "A: B; B: C"))))
+  ((progn (csp-support-pruning csp)
+	  (no-arc-heuristic csp '((A . B) (B . C))))
+   '(A . B))
+  ((dom-j-up csp '((A . B) (B . C))) '(B . C))
+  ((ac-3 (copy-csp-fresh even-csp) :arc-heuristic #'no-arc-heuristic) t)
+  "Sudoku [Section 6.2.6]: AC-3 alone solves the easy puzzle; the harder"
+  "one needs search."
+  ((setq csp (make-sudoku-csp *easy-sudoku*)))
+  ((ac-3 csp :arc-heuristic #'no-arc-heuristic) t)
+  ((sudoku-solution-string (csp-infer-assignment csp))
+   "483921657967345821251876493548132976729564138136798245372689514814253769695417382")
+  ((setq csp (make-sudoku-csp *harder-sudoku*)))
+  ((backtracking-search csp :select-unassigned-variable #'mrv
+			:inference #'forward-checking)
+   (and (csp-solution? csp *)
+	(every #'(lambda (cell)
+		   (let ((c (char *harder-sudoku* cell)))
+		     (or (not (digit-char-p c))
+			 (= (digit-char-p c) (cdr (assoc cell *))))))
+	       (iota 81))))
+  "The Zebra puzzle: the Japanese owns the zebra, the Norwegian drinks water."
+  ((setq csp (make-zebra-csp)))
+  ((setq solution (backtracking-search csp :select-unassigned-variable #'mrv
+				       :inference #'forward-checking))
+   (csp-solution? csp *))
+  ((list (cdr (assoc 'Zebra solution)) (cdr (assoc 'Japanese solution))
+	 (cdr (assoc 'Water solution)) (cdr (assoc 'Norwegian solution)))
+   '(5 5 1 1))
   )
