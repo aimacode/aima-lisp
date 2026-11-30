@@ -51,3 +51,15 @@
 
 
 
+
+(defun alists->mdp (model rewards &key initial-state terminal-states name)
+  "An MDP from a MODEL alist, with an entry (state (action transitions) ...)
+  for each nonterminal state, where a transition is (destination
+  probability), and a REWARDS alist of (state reward) entries."
+  (let ((mdp (make-mdp :initial-state initial-state
+                       :terminal-states terminal-states :name name)))
+    (dolist (entry model)
+      (setf (gethash (car entry) (mdp-model mdp)) (cdr entry)))
+    (dolist (entry rewards)
+      (setf (gethash (car entry) (mdp-rewards mdp)) (second entry)))
+    mdp))

@@ -138,3 +138,51 @@
                                              U (pomdp-update-belief pomdp b a e))))))
                              (pomdp-percepts pomdp))))
                    (pomdp-actions pomdp)))))))
+
+;;;; Online Decisions with a Dynamic Decision Network [Section 17.4.3]
+
+;;; A POMDP is a dynamic decision network: the agent projects it DEPTH
+;;; steps into the future, and solves the projection by expectimax search
+;;; over belief states, in which the decision nodes choose an action and
+;;; the chance nodes branch over the percepts, with the belief state
+;;; updated by filtering along each branch.
+
+(defun pomdp-percept-probability (pomdp b action e)
+  "P(e | b, action), the probability of the next percept E."
+  (let ((states (pomdp-states pomdp)))
+    (sum (mapcar #'(lambda (s2)
+                     (* (funcall (pomdp-sensor pomdp) e s2)
+                        (sum (mapcar #'(lambda (s p)
+                                         (* p (funcall (pomdp-transition pomdp)
+                                                       s action s2)))
+                                     states b))))
+                 states))))
+
+(defun ddn-q-value (pomdp b action depth)
+  "The expected discounted reward of doing ACTION in belief state B and then
+  acting optimally for DEPTH - 1 more steps."
+  (+ (sum (mapcar #'(lambda (s p) (* p (funcall (pomdp-reward pomdp) s)))
+                  (pomdp-states pomdp) b))
+     (* (pomdp-gamma pomdp)
+        (sum (mapcar #'(lambda (e)
+                         (let ((p-e (pomdp-percept-probability pomdp b action e)))
+                           (if (zerop p-e)
+                               0
+                             (* p-e (ddn-utility
+                                     pomdp (pomdp-update-belief pomdp b action e)
+                                     (- depth 1))))))
+                     (pomdp-percepts pomdp))))))
+
+(defun ddn-utility (pomdp b depth)
+  "The expectimax value of belief state B with DEPTH steps to go."
+  (if (<= depth 0)
+      0
+    (reduce #'max (mapcar #'(lambda (a) (ddn-q-value pomdp b a depth))
+                          (pomdp-actions pomdp)))))
+
+(defun ddn-lookahead (pomdp b depth)
+  "The best action in belief state B by a DEPTH-step lookahead in the
+  dynamic decision network of the POMDP, and its value."
+  (let ((best (the-biggest #'(lambda (a) (ddn-q-value pomdp b a depth))
+                           (pomdp-actions pomdp))))
+    (values best (ddn-q-value pomdp b best depth))))
