@@ -84,12 +84,12 @@
          (attributes (learning-problem-attributes problem))
          (goal (first (learning-problem-goals problem)))
          (n (length examples))
-         (w (make-list n :initial-element (/ 1 n)))
+         (w (make-list n :initial-element (/ 1.0 n)))
          (hs nil) (zs nil))
     (loop repeat K
           do (let* ((h (funcall learner examples w attributes goal))
                     (err (weighted-error h predict examples w goal)))
-               (when (> err 1/2) (return))
+               (when (> err 0.5) (return))
                (push h hs)
                (when (zerop err)          ; a perfect hypothesis outvotes the others
                  (push most-positive-single-float zs)

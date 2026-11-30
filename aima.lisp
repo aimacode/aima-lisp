@@ -209,7 +209,9 @@
   "Code from Part VII, Chapters 22-23: Natural Language and Communication"
    ("language" / "test-language"
     ("algorithms" / "chart-parse")
-    ("domains" / "grammars" )))
+    ("domains" / "grammars" )
+    ("algorithms" / "cyk-parse" "ngrams" "information-retrieval")
+    ("domains" / "prob-grammars" "corpus")))
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
