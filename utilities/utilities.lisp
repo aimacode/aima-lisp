@@ -385,7 +385,9 @@ Expressions are used in Logic, and as actions for agents."
 
 (defun hash-table->list (table)
   "Convert a hash table into a list of (key . val) pairs."
-  (maphash #'cons table))
+  (let ((result nil))
+    (maphash #'(lambda (key val) (push (cons key val) result)) table)
+    result))
 
 (defun hprint (h &optional (stream t)) 
   "prints a hash table line by line"
