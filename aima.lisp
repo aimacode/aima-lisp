@@ -183,7 +183,11 @@
    ("agents" / "mdp-agent")
    ("domains" / "mdp" "4x3-mdp")
    ("environments" / "mdp")
-   ("algorithms" / "dp" "stats")))
+   ("algorithms" / "dp" "stats")
+   ("algorithms" / "random-variables" "matrices" "bayes-nets" "hmm" "oupm"
+    "pomdp")
+   ("agents" / "decision-agents")
+   ("domains" / "bayes-nets" "umbrella")))
 
 (def-aima-system learning (uncertainty)
   "Code from Part VI: Learning"
