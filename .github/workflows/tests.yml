@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - run: sudo apt-get update && sudo apt-get install -y sbcl
       - name: load the aima system and run the test examples of every subsystem
         run: |
