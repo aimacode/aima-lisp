@@ -20,3 +20,8 @@
      (wetgrass (sprinkler rain) (((t t) . 0.99) ((t nil) . 0.90)
                                  ((nil t) . 0.90) ((nil nil) . 0.00)))))
   "The sprinkler network of Figure 13.15.")
+
+(defun insurance-net ()
+  "The car insurance network of Binder, Koller, Russell and Kanazawa (1997),
+  with 27 multi-valued variables, read from aima-data/insurance.bif."
+  (read-bif (aima-file "insurance" :type "bif" :path "aima-data")))

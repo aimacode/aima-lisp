@@ -3,28 +3,37 @@
 ;;;; Bayesian Networks: Exact and Approximate Inference (Chapter 13)
 
 ;;; A Bayesian network is a list of nodes in topological order (parents
-;;; before children).  Every variable is Boolean, with values T and NIL.
-;;; The conditional probability table (CPT) of a node is an alist that maps
-;;; the list of the values of its parents to P(variable = T | parents).
+;;; before children).  A variable is Boolean, with values T and NIL, unless
+;;; its node lists other VALUES.  The conditional probability table (CPT)
+;;; of a node is an alist that maps the list of the values of its parents
+;;; to P(variable = T | parents) for a Boolean variable, or to the
+;;; distribution of the variable, an alist ((value . p) ...), otherwise.
+;;; Enumeration works on every network; variable elimination and the
+;;; sampling algorithms on Boolean networks only.
 ;;; An event (an assignment of values to some variables) is an alist of
 ;;; (variable . value) pairs.  A distribution is returned as the alist
 ;;; ((T . p) (NIL . 1-p)).
 
 (defstruct (bn-node (:type list))
-  variable parents cpt)
+  variable parents cpt (values '(t nil)))
 
 (defstruct bayes-net
   (nodes nil))            ; in topological order
 
 (defun bayes-net (specs)
-  "Build a Bayes net from a list of (variable parents cpt) specifications,
-  given in topological order.  The CPT of a node without parents may be
-  just the number P(variable = T)."
+  "Build a Bayes net from a list of (variable parents cpt [values])
+  specifications, given in topological order.  The CPT of a node without
+  parents may be just the number P(variable = T), or its distribution."
   (make-bayes-net
    :nodes (mapcar #'(lambda (spec)
-                      (destructuring-bind (variable parents cpt) spec
+                      (destructuring-bind (variable parents cpt
+                                           &optional (values '(t nil)))
+                          spec
                         (make-bn-node :variable variable :parents parents
-                                      :cpt (if (numberp cpt)
+                                      :values values
+                                      :cpt (if (and (null parents)
+                                                    (or (numberp cpt)
+                                                        (not (consp (caar cpt)))))
                                                (list (cons nil cpt))
                                              cpt))))
                   specs)))
@@ -58,7 +67,19 @@
   (let ((p (cdr (assoc (mapcar #'(lambda (parent) (event-value parent event))
                                (bn-node-parents node))
                        (bn-node-cpt node) :test #'equal))))
-    (if value p (- 1 p))))
+    (cond ((consp p) (probability-of value p))
+          (value p)
+          (t (- 1 p)))))
+
+(defun bn-relevant-nodes (variables bn)
+  "The nodes of VARIABLES and of their ancestors, in topological order;
+  the other variables are irrelevant to a query on VARIABLES."
+  (let ((relevant (copy-list variables)))
+    (dolist (node (reverse (bayes-net-nodes bn)))
+      (when (member (bn-node-variable node) relevant)
+        (setf relevant (union (bn-node-parents node) relevant))))
+    (remove-if-not #'(lambda (node) (member (bn-node-variable node) relevant))
+                   (bayes-net-nodes bn))))
 
 (defun boolean-distribution (p-true p-false)
   "Normalize the two numbers into the distribution ((T . p) (NIL . 1-p))."
@@ -67,9 +88,13 @@
 ;;;; Exact Inference by Enumeration [Figure 13.11]
 
 (defun enumeration-ask (query e bn)
-  "The distribution of the QUERY variable given the evidence event E."
-  (flet ((q (value) (enumerate-all (bayes-net-nodes bn) (extend-event e query value))))
-    (boolean-distribution (q t) (q nil))))
+  "The distribution of the QUERY variable given the evidence event E.
+  Only the ancestors of the query and evidence variables are enumerated."
+  (let ((nodes (bn-relevant-nodes (cons query (mapcar #'car e)) bn)))
+    (normalize-distribution
+     (mapcar #'(lambda (value)
+                 (cons value (enumerate-all nodes (extend-event e query value))))
+             (bn-node-values (bn-variable-node query bn))))))
 
 (defun enumerate-all (nodes e)
   "Sum the product of the CPT entries of NODES over their unassigned
@@ -81,10 +106,11 @@
       (if (event-assigns? Y e)
           (* (bn-probability node (event-value Y e) e)
              (enumerate-all (rest nodes) e))
-        (+ (* (bn-probability node t e)
-              (enumerate-all (rest nodes) (extend-event e Y t)))
-           (* (bn-probability node nil e)
-              (enumerate-all (rest nodes) (extend-event e Y nil))))))))
+        (reduce #'+ (mapcar #'(lambda (y)
+                                (* (bn-probability node y e)
+                                   (enumerate-all (rest nodes)
+                                                  (extend-event e Y y))))
+                            (bn-node-values node)))))))
 
 ;;;; Exact Inference by Variable Elimination [Figure 13.13]
 
