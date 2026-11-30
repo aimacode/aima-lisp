@@ -223,9 +223,16 @@
     ("algorithms" / "chart-parse")
     ("domains" / "grammars" )))
 
+(def-aima-system multiagent ()
+  "Code from Part V, Chapter 18: Multiagent Decision Making"
+  ("multiagent" / "test-multiagent"
+   ("algorithms" / "joint-plans")
+   ("domains" / "doubles-tennis")))
+
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
-  agents search logic planning uncertainty learning language)
+  agents search logic planning uncertainty learning language
+  multiagent)
 
 (def-aima-system everything ()
   "All the code, including the utilities"
