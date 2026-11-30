@@ -219,7 +219,8 @@
      "passive-td-learner" "active-adp-learner" "active-qi-learner"
      "exploring-adp-learner" "exploring-tdq-learner")
     ("algorithms" / "nonparametric" "naive-bayes" "linear-regression"
-     "ensembles" "clustering" "model-selection" "knowledge-learning" "foil")
+     "ensembles" "clustering" "model-selection" "knowledge-learning" "foil"
+     "svm" "em" "deep-learning")
     ("domains" / "iris" "knowledge-examples")
     ("agents" / "exploring-sarsa-learner")))
 

@@ -6,9 +6,12 @@
 ;;; Being a passive agent, it simply does no-op
 ;;; at each step, watching the world go by.
 
-(defun make-passive-adp-learner ()
+;;; The table of utilities U may be passed in, to inspect it.  A new state
+;;; starts with its reward as utility, as in Figure 22.2: it stays so for a
+;;; terminal state, which has no transitions to update it.
+
+(defun make-passive-adp-learner (&optional (U (make-hash-table :test #'equal)))
   (let ((percepts nil)
-	(U (make-hash-table :test #'equal))
 	(N (make-hash-table :test #'equal))
 	(M (make-hash-table :test #'equal))
 	(R (make-hash-table :test #'equal)))
@@ -17,13 +20,15 @@
 	(let ((s (mdp-percept-state e)))
 	  (unless (gethash s N)  ;;; make entries for new state
 		  (setf (gethash s N) 0
-			(gethash s U) 0
+			(gethash s U) (mdp-percept-reward e)
 			(gethash s M) (list 
 				       (cons 'no-op (make-mdp-action-model)))
 			(gethash s R) (mdp-percept-reward e)))
 	  (incf (gethash s N))
 	  (update-passive-model s percepts M)
-	  (setq U (value-determination (passive-policy M) U M R))
+	  (let ((new-U (value-determination (passive-policy M) U M R)))
+	    (maphash #'(lambda (state utility) (setf (gethash state U) utility))
+		     new-U))
 	  (when (mdp-percept-terminalp e)
 		(setq percepts nil)))
 	'no-op)))

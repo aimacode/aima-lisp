@@ -138,3 +138,43 @@
               expert-mistakes (mapcar #'(lambda (p m) (if (eq p truth) m (+ m 1)))
                                       predictions expert-mistakes))))
     (values mistakes weights expert-mistakes)))
+
+;;;; Ensembles of Different Learners (Section 19.8)
+
+(defstruct ensemble hypotheses predictors)
+
+(defun ensemble-learning (problem learners)
+  "Learn a hypothesis from PROBLEM with each of the LEARNERS, a list of
+  (learning-function . performance-element) pairs, e.g.
+  (decision-tree-learning . dtpredict).  The ensemble predicts by the
+  plurality vote of the hypotheses (ENSEMBLE-PREDICT)."
+  (make-ensemble :hypotheses (mapcar #'(lambda (learner) (funcall (car learner) problem))
+                                     learners)
+                 :predictors (mapcar #'cdr learners)))
+
+(defun ensemble-predict (ensemble e)
+  "The prediction made by the most hypotheses of the ensemble (the first
+  learner's, on ties)."
+  (plurality-value (mapcar #'(lambda (h predict) (funcall predict h e))
+                           (ensemble-hypotheses ensemble)
+                           (ensemble-predictors ensemble))))
+
+;;;; Resampling by Weights (weighted-sample-with-replacement is in
+;;;; uncertainty/algorithms/random-variables.lisp)
+
+(defun weighted-replicate (seq weights n)
+  "N elements of SEQ, each repeated a number of times proportional to its
+  weight: the whole parts of weight * N deterministically, and the
+  remaining elements drawn at random according to the fractional parts.
+  E.g., (weighted-replicate '(a b c) '(1 2 1) 4) is (A B B C)."
+  (let* ((total (sum weights))
+         (shares (mapcar #'(lambda (w) (/ (* w n) total)) weights))
+         (wholes (mapcar #'floor shares))
+         (fractions (mapcar #'(lambda (share whole) (- share whole)) shares wholes))
+         (rest (- n (sum wholes))))
+    (append (loop for x in seq
+                  for k in wholes
+                  append (make-list k :initial-element x))
+            (if (> rest 0)
+                (weighted-sample-with-replacement rest seq fractions)
+              nil))))
