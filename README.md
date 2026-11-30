@@ -108,11 +108,44 @@ This was the original code base of the book (1995), written for its earlier edit
 | 11.8 | HIERARCHICAL-SEARCH | [`hierarchical-search`](planning/algorithms/hierarchical.lisp) | [`test-planning`](planning/test-planning.lisp) |
 | 11.11 | ANGELIC-SEARCH | [`angelic-search`](planning/algorithms/hierarchical.lisp) | [`test-planning`](planning/test-planning.lisp) |
 | 11.13 | JOB-SHOP-SCHEDULING-PROBLEM | [`make-car-assembly-problem`](planning/domains/job-shop.lisp), [`critical-path`, `minimum-slack-schedule`](planning/algorithms/scheduling.lisp) | [`test-planning`](planning/test-planning.lisp) |
+| 12.1 | DT-AGENT | [`make-dt-agent-program`](uncertainty/agents/decision-agents.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 13.11 | ENUMERATION-ASK | [`enumeration-ask`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 13.13 | ELIMINATION-ASK | [`elimination-ask`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| — | Bayesian networks: burglary and sprinkler | [`*burglary-net*`, `*sprinkler-net*`](uncertainty/domains/bayes-nets.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 13.16 | PRIOR-SAMPLE | [`prior-sample`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 13.17 | REJECTION-SAMPLING | [`rejection-sampling`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 13.18 | LIKELIHOOD-WEIGHTING | [`likelihood-weighting`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 13.20 | GIBBS-ASK | [`gibbs-ask`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 14.4 | FORWARD-BACKWARD | [`forward-backward`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 14.6 | FIXED-LAG-SMOOTHING | [`make-fixed-lag-smoother`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| — | Viterbi algorithm for HMMs | [`hmm-viterbi`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| — | Kalman filter | [`kalman-filter`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 14.17 | PARTICLE-FILTERING | [`particle-filtering`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 15.5 | OUPM for citation information extraction | [`generate-citation-world`](uncertainty/algorithms/oupm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 15.6 | NET-VISA | [`generate-seismic-world`](uncertainty/algorithms/oupm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 15.9 | OUPM for radar tracking | [`generate-radar-world`](uncertainty/algorithms/oupm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 15.11 | GENERATE-IMAGE | [`generate-image`](uncertainty/algorithms/oupm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 15.15 | GENERATE-MARKOV-LETTERS | [`generate-markov-letters`](uncertainty/algorithms/oupm.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 16.9 | INFORMATION-GATHERING-AGENT | [`make-information-gathering-agent`, `value-of-perfect-information`](uncertainty/agents/decision-agents.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
 | — | Markov decision processes: the 4x3 world and an MDP agent | [`*4x3-mdp*`](uncertainty/domains/4x3-mdp.lisp), [`mdp-agent`](uncertainty/agents/mdp-agent.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
 | 17.6 | VALUE-ITERATION | [`value-iteration`](uncertainty/algorithms/dp.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
 | 17.9 | POLICY-ITERATION | [`policy-iteration`](uncertainty/algorithms/dp.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 17.16 | POMDP-VALUE-ITERATION | [`pomdp-value-iteration`](uncertainty/algorithms/pomdp.lisp) | [`test-uncertainty`](uncertainty/test-uncertainty.lisp) |
+| 18.1 | DOUBLES-TENNIS-PROBLEM | [`make-doubles-tennis-problem`](multiagent/domains/doubles-tennis.lisp), [`find-joint-plan`](multiagent/algorithms/joint-plans.lisp) | [`test-multiagent`](multiagent/test-multiagent.lisp) |
 | 19.5 | LEARN-DECISION-TREE | [`decision-tree-learning`](learning/algorithms/dtl.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| 19.8 | MODEL-SELECTION, CROSS-VALIDATION | [`model-selection`, `cross-validation`](learning/algorithms/model-selection.lisp) | [`test-learning`](learning/test-learning.lisp) |
 | 19.11 | DECISION-LIST-LEARNING | [`decision-list-learning`](learning/algorithms/dll.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | k-nearest neighbors | [`nearest-neighbors-learning`](learning/algorithms/nonparametric.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | Linear regression | [`univariate-linear-regression`, `linear-regression-learning`](learning/algorithms/linear-regression.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | Random forest | [`random-forest-learning`](learning/algorithms/ensembles.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| 19.25 | ADABOOST | [`adaboost`, `stump-learning`](learning/algorithms/ensembles.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | Weighted majority | [`weighted-majority`](learning/algorithms/ensembles.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | Naive Bayes | [`naive-bayes-learning`](learning/algorithms/naive-bayes.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | k-means and EM for mixtures of Gaussians | [`k-means`, `em-gaussian-mixture`](learning/algorithms/clustering.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | CURRENT-BEST-LEARNING (3rd edition) | [`current-best-learning`](learning/algorithms/knowledge-learning.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | VERSION-SPACE-LEARNING (3rd edition) | [`version-space-learning`](learning/algorithms/knowledge-learning.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | MINIMAL-CONSISTENT-DET (3rd edition) | [`minimal-consistent-det`](learning/algorithms/knowledge-learning.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | FOIL (3rd edition) | [`foil`](learning/algorithms/foil.lisp) | [`test-learning`](learning/test-learning.lisp) |
 | — | Learning curves | [`learning-curve`](learning/algorithms/learning-curves.lisp) | [`test-learning`](learning/test-learning.lisp) |
 | — | Perceptron learning | [`perceptron-learning`](learning/algorithms/perceptron.lisp) | [`test-learning`](learning/test-learning.lisp) |
 | — | Back-propagation learning | [`backprop-learning`](learning/algorithms/multilayer.lisp) | [`test-learning`](learning/test-learning.lisp) |
@@ -122,7 +155,15 @@ This was the original code base of the book (1995), written for its earlier edit
 | — | Active ADP agent with an exploration function | [`make-active-adp-learner`](learning/agents/active-adp-learner.lisp), [`make-exploring-adp-learner`](learning/agents/exploring-adp-learner.lisp) | [`test-learning`](learning/test-learning.lisp) |
 | 22.8 | Q-LEARNING-AGENT | [`make-exploring-tdq-learner`](learning/agents/exploring-tdq-learner.lisp) | [`test-learning`](learning/test-learning.lisp) |
 | — | Q-iteration | [`q-iteration`](learning/algorithms/q-iteration.lisp), [`make-active-qi-learner`](learning/agents/active-qi-learner.lisp) | [`test-learning`](learning/test-learning.lisp) |
+| — | SARSA | [`make-exploring-sarsa-learner`](learning/agents/exploring-sarsa-learner.lisp) | [`test-learning`](learning/test-learning.lisp) |
 | — | Chart parser | [`chart-parse`](language/algorithms/chart-parse.lisp) | [`test-language`](language/test-language.lisp) |
+| — | N-gram models | [`make-ngram-model`](language/algorithms/ngrams.lisp) | [`test-language`](language/test-language.lisp) |
+| — | Viterbi word segmentation | [`viterbi-segment`](language/algorithms/ngrams.lisp) | [`test-language`](language/test-language.lisp) |
+| — | Information retrieval system | [`make-ir-system`, `ir-query`](language/algorithms/information-retrieval.lisp) | [`test-language`](language/test-language.lisp) |
+| — | HITS (3rd edition) | [`hits`](language/algorithms/information-retrieval.lisp) | [`test-language`](language/test-language.lisp) |
+| 23.5 | CYK-PARSE | [`cyk-parse`](language/algorithms/cyk-parse.lisp) | [`test-language`](language/test-language.lisp) |
+| 23.8 | SENTENCE-TREE | [`*sentence-tree*`](language/domains/prob-grammars.lisp), [`tree-words`, `tree-traces`](language/algorithms/cyk-parse.lisp) | [`test-language`](language/test-language.lisp) |
+| 26.6 | MONTE-CARLO-LOCALIZATION | [`monte-carlo-localization`](robotics/algorithms/mcl.lisp) | [`test-robotics`](robotics/test-robotics.lisp) |
 | — | POWERS-OF-2 (generator) | [`make-powers-of-2`](utilities/generators.lisp) | [`test-utilities`](utilities/test-utilities.lisp) |
 | — | Utilities: queues, binary trees, test examples | [`utilities`](utilities/utilities.lisp), [`queue`](utilities/queue.lisp), [`binary-tree`](utilities/binary-tree.lisp) | [`test-utilities`](utilities/test-utilities.lisp) |
 
