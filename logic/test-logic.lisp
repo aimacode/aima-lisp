@@ -315,4 +315,64 @@
    't)
   ((fol-resolution '("Equal(F(A),B)" "P(F(A))") "P(B)") 'nil)
   ((fol-resolution '("Equal(F(A),B)" "P(F(A))") "P(B)" :equality t) 't)
+
+  "A knowledge-based agent [Fig. 7.1] on a Horn KB: it tells the KB its"
+  "percept, asks for an action, and tells the KB the action it did."
+  ((setf agent-kb (make-horn-kb)))
+  ((progn (tell agent-kb '(=> (Percept Dirty $t) (Action Suck $t)))
+	  (tell agent-kb '(=> (Percept Clean $t) (Action Right $t)))
+	  t))
+  ((mapcar (make-kb-agent-program agent-kb) '(Dirty Clean Dirty))
+   '(Suck Right Suck))
+  ((ask agent-kb '(Did Right 1)) 't)
+  ((ask agent-kb '(Did Suck 1)) 'nil)
+  "The action-value agent asks for a great action first."
+  ((setf agent-kb (make-horn-kb)))
+  ((progn (tell agent-kb '(=> (Percept Glitter $t) (Great Grab $t)))
+	  (tell agent-kb '(Good Forward 0))
+	  t))
+  ((funcall (make-action-value-agent-program :kb agent-kb) 'Glitter) 'Grab)
+
+  "Infix sentences are converted to prefix form:"
+  ((->prefix "P ^ Q => R") '(=> (and P Q) R))
+  ((->prefix "~P | Q") '(or (not P) Q))
+  "Map coloring as a SAT problem: Australia with 3 colors, but not with 2."
+  ((setf map-sat (make-map-coloring-sat '(R G B) *australia-neighbors*)))
+  ((setf map-model (dpll-satisfiable map-sat)) (pl-satisfies-p * map-sat))
+  ((csp-solution? (make-australia-csp)
+		  (map-coloring-sat-solution map-model '(R G B)
+					     *australia-neighbors*))
+   't)
+  ((dpll-satisfiable (make-map-coloring-sat '(R G) *australia-neighbors*))
+   'nil)
+
+  "Unification [Fig. 9.1] on the examples of section 9.2.2:"
+  ((subst-bindings (unify '(Knows John $x) '(Knows John Jane)) '$x) 'Jane)
+  ((subst-bindings (unify '(Knows John $x) '(Knows $y Bill)) '($x $y))
+   '(Bill John))
+  ((subst-bindings (unify '(Knows John $x) '(Knows $y (Mother $y))) '$x)
+   '(Mother John))
+  ((unify '(Knows John $x) '(Knows $x Elizabeth)) +fail+)
+  "Backward chaining [Fig. 9.6] on the crime KB, by BACK-CHAIN-EACH:"
+  ((let ((answers nil))
+     (back-chain-each kb3 (list (logic "Criminal(x)")) +no-bindings+
+		      #'(lambda (b) (push (subst-bindings b '$x) answers)))
+     (remove-duplicates answers))
+   '(West))
+  "PROLOG-APPEND calls its continuation once for each solution:"
+  ((let ((n 0))
+     (prolog-append (make-prolog-var) (make-prolog-var) '(1 2)
+		    #'(lambda () (incf n)))
+     n)
+   3)
+  "Conversion of first-order sentences to CNF, as lists of clauses:"
+  ((->minimal-cnf '(<=> P Q)) '((P (NOT Q)) ((NOT P) Q)))
+  ((->minimal-cnf '(and (or (P $x) (Q $x)) (R $x))) '(((P $x) (Q $x)) ((R $x))))
+  "Subsumption: P(x) subsumes P(A) | Q(B), but P(A) does not subsume"
+  "P(B) | Q(A), and P(x) | Q(x) does not subsume P(A) | Q(B)."
+  ((fol-subsumes? '((P $x)) '((P A) (Q B))) 't)
+  ((fol-subsumes? '((P $x) (Q $y)) '((P A) (Q B))) 't)
+  ((fol-subsumes? '((P A)) '((P B) (Q A))) 'nil)
+  ((fol-subsumes? '((P $x) (Q $x)) '((P A) (Q B))) 'nil)
+  ((fol-subsumes? '((not (P $x))) '((not (P F)) (R))) 't)
   )

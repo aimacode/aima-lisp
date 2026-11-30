@@ -124,6 +124,22 @@
        (when (> (hash-table-count seen) max-clauses)
 	 (return nil))))))
 
+;;;; Subsumption [Section 9.5.6]
+
+(defun fol-subsumes? (c d)
+  "Does clause C subsume clause D, i.e., is there a substitution theta such
+  that every literal of C theta is in D?  Then D is redundant next to C.
+  The variables of D are treated as constants."
+  (labels ((match-all (literals bindings)
+	     (if (null literals)
+		 t
+	       (some #'(lambda (literal)
+			 (let ((b (fol-match (first literals) literal bindings)))
+			   (and (not (eq b +fail+))
+				(match-all (rest literals) b))))
+		     d))))
+    (match-all (rename-variables c) +no-bindings+)))
+
 ;;;; Demodulation and Paramodulation [Section 9.5.5]
 
 (defun fol-subterms (x &optional path)
