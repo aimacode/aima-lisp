@@ -508,10 +508,18 @@ Expressions are used in Logic, and as actions for agents."
            test-result)
       (when (eq print? t)
         (format t "~&> ~S~%" exp))
-      (setf * (eval exp))
-      (when (eq print? t)
-        (format t "~&~S~%" *))
-      (setf test-result (eval test))
+      ;; an error counts as a failure, so the other examples still run
+      (setf test-result
+            (handler-case
+                (progn
+                  (setf * (eval exp))
+                  (when (eq print? t)
+                    (format t "~&~S~%" *))
+                  (eval test))
+              (error (condition)
+                (when print?
+                  (format t "~&;;; ERROR on ~S:~%;;; ~A~%" exp condition))
+                nil)))
       (when (null test-result)
         (case print?
           ((FAIL) (format t "~&;;; FAILURE on ~S; expected ~S, got:~%;;; ~S~%"
