@@ -236,6 +236,12 @@
   ((ask-patterns crime-kb "Enemy(x,America)" "x") '(Nono))
   ((fol-fc-ask crime-kb "Criminal(West)") +no-bindings+)
   ((fol-fc-ask crime-kb "Criminal(Nono)") +fail+)
+  "A full first-order KB answers by resolution refutation."
+  ((setf full-kb (make-fol-kb)))
+  ((dolist (s '("P(A)" "P(x) => Q(x)" "Q(x) => R(x) | S(x)" "~S(A)"))
+     (tell full-kb (logic s))))
+  ((ask full-kb "R(A)") 't)
+  ((ask full-kb "R(B)") 'nil)
   ((setf rabbit-kb (make-fol-definite-kb)))
   ((dolist (s '("Farmer(Mac)" "Rabbit(Pete)" "Mother(MrsMac,Mac)"
 		"Mother(MrsRabbit,Pete)" "Rabbit(r) ^ Farmer(f) => Hates(f,r)"
