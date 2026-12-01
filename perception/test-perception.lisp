@@ -57,4 +57,18 @@
    (destructuring-bind (regions centers) *
      (and (equal (image-rows regions) '((0 0) (0 0))) (equal centers '(3)))))
   ((pool-roi feature-map '(0 0 1 1) 1 1) '((15)))
+  "Optical flow with no shift allowed reports the displacement (0 0), with"
+  "the error of the frames as they are; a constant image is one region,"
+  "and has no gradient to histogram; no region of interest pools nothing."
+  ((multiple-value-list (sum-squared-difference frame1 frame2 :max-shift 0))
+   (and (equal (first *) '(0 0)) (> (second *) 0)))
+  ((multiple-value-list (group-contour-detection (image-from-rows '((5 5) (5 5))) 2))
+   (equal (image-rows (first *)) '((0 0) (0 0))))
+  ((image-to-graph (image-from-rows '((5 5)))) '(((0 0) ((0 1) . 255)) ((0 1))))
+  ((hog (map-image #'(lambda (i j) (declare (ignore i j)) 7) (make-array '(8 8)))
+	:cell-size 4 :block-size 1)
+   (every #'zerop *))
+  ((hog (image-from-rows '((3))) :cell-size 1 :block-size 1)
+   '(0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0))
+  ((pool-rois feature-map nil 2 2) nil)
   )

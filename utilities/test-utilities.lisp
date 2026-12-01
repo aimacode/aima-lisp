@@ -122,6 +122,9 @@
    '(c (a b)))
   "POWERS-OF-2: taking nothing, and two independent generators."
   ((generator-take (make-powers-of-2) 0) nil)
+  ((generator-take (make-powers-of-2) 1) '(1))
+  "The powers of 2 do not overflow: 2^100 is a bignum."
+  ((nth 100 (generator-take (make-powers-of-2) 101)) (expt 2 100))
   ((let ((g1 (make-powers-of-2)) (g2 (make-powers-of-2)))
      (generator-take g1 3)
      (list (funcall g1) (funcall g2)))
