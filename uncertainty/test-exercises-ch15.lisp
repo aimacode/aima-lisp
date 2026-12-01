@@ -516,6 +516,27 @@
 		     identified)))
     (list (nreverse identified) (ch15-mean known) (ch15-mean guessed))))
 
+;;;; Helpers for the values of the community answers
+
+(defparameter *ch15-answer-forbidden-hmm*
+  (make-hmm :transition '((0 2/5 3/5 0 0) (0 1 0 0 0) (0 0 0 1/2 1/2) (0 0 0 1 0) (0 0 0 0 1))
+            :sensor '((o 1 1 1 1 1))
+            :prior '(1 0 0 0 0))
+  "The chain of the community answer of exercise 15.4, states S, A, B, C,
+  D: from S to A (0.4), which stays, or to B (0.6), which splits evenly
+  between C and D; the sensor tells nothing.")
+
+(defun ch15-round (x digits)
+  (/ (round (* x (expt 10 digits))) (expt 10 digits)))
+
+(defun ch15-sleep-matrices (stay change)
+  "The transition matrix and the sensor matrix (rows enough sleep and not,
+  columns the symbols TT, TF, FT, FF of (red eyes, sleeps in class))."
+  (list (list (list stay (- 1 stay)) (list change (- 1 change)))
+	(loop for state in '(0 1)
+	      collect (mapcar #'(lambda (o) (ch15-sleep-likelihood o state))
+			      '((t t) (t nil) (nil t) (nil nil))))))
+
 (deftest exercises-ch15
   "Test the exercises of chapter 15"
 
@@ -533,6 +554,23 @@
            collect (first (setf f (hmm-predict *umbrella-hmm* f)))))
    (and (ch15-increasing-p (mapcar #'(lambda (p) (- (abs (- p 0.5)))) *))
         (approximately-equal (car (last *)) 0.5 1e-3)))
+  "As in the community answer: the filtered values, the fixed point and the"
+  "forecasts from P(R2 | u1, u2)"
+  ((loop for n from 1 to 3
+	 collect (ch15-round (first (hmm-filter *umbrella-hmm* (make-list n :initial-element t))) 3))
+   '(818/1000 883/1000 895/1000))
+  ((list (ch15-round ch15-fixed-point 4) (/ (+ -0.05d0 (sqrt 0.3049d0)) 0.56d0))
+   (and (= (first *) 8967/10000) (approximately-equal (second *) ch15-fixed-point 1e-9)))
+  ((let ((f (hmm-filter *umbrella-hmm* '(t t))))
+     (cons (ch15-round (first f) 4)
+	   (loop repeat 8 collect (ch15-round (first (setf f (hmm-predict *umbrella-hmm* f))) 4))))
+   '(8834/10000 6533/10000 5613/10000 5245/10000 5098/10000 5039/10000 5016/10000 5006/10000
+     5003/10000))
+  ((let ((f (hmm-filter *umbrella-hmm* '(t t))))
+     (loop for k from 1 to 20
+	   always (approximately-equal (first (setf f (hmm-predict *umbrella-hmm* f)))
+				       (+ 0.5 (* 0.38336 (expt 0.4 k))) 1e-5)))
+   t)
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_3
   "ch15-ex03: divide-and-conquer smoothing equals forward-backward"
@@ -566,6 +604,16 @@
                                              *ch15-forbidden-hmm* p))
                               paths))))
    t)
+  "The chain of the community answer: the smoothed distributions, the"
+  "impossible path B, A of their modes, and the Viterbi path A, A of"
+  "probability 0.4"
+  ((forward-backward *ch15-answer-forbidden-hmm* '(o o))
+   '((0 2/5 3/5 0 0) (0 2/5 0 3/10 3/10)))
+  ((mapcar #'ch15-argmax (forward-backward *ch15-answer-forbidden-hmm* '(o o))) '(2 1))
+  ((ch15-path-probability *ch15-answer-forbidden-hmm* '(2 1)) 0)
+  ((let ((path (hmm-viterbi *ch15-answer-forbidden-hmm* '(o o))))
+     (list path (ch15-path-probability *ch15-answer-forbidden-hmm* path)))
+   '((1 1) 2/5))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_5
   "ch15-ex05: the unnormalized forward message gives the likelihood"
@@ -578,6 +626,9 @@
   ((ch15-likelihood *ch15-sleep-hmm* *ch15-sleep-observations*)
    (= * (enumerate-all (bayes-net-nodes (dbn-unroll *ch15-sleep-dbn* 3))
                        (ch15-sleep-evidence *ch15-sleep-observations*))))
+  "As in the community answer: L(u1) = 0.55, L(u1, u2) = 0.3515"
+  ((list (ch15-likelihood *umbrella-hmm* '(t)) (ch15-likelihood *umbrella-hmm* '(t t)))
+   (approximately-equal * '(0.55 0.3515) 1e-6))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_15
   "ch15-ex15: the sleep DBN and its four-symbol HMM filter alike"
@@ -587,6 +638,10 @@
           '(((t t)) ((nil nil) (t nil)) ((nil nil) (t nil) (t t))
             ((t nil) (nil t) (nil t) (t t))))
    t)
+  "As in the community answer: the matrices, with the symbols (red, class)"
+  "= TT, TF, FT, FF"
+  ((ch15-sleep-matrices 4/5 3/10)
+   '(((4/5 1/5) (3/10 7/10)) ((1/50 9/50 2/25 18/25) (21/100 49/100 9/100 21/100))))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_16
   "ch15-ex16: the sleep DBN and its four-symbol HMM filter alike"
@@ -595,6 +650,9 @@
                  (first (hmm-filter *ch15-sleep-hmm* observations))))
           '(((nil t)) ((t t) (t t)) ((nil nil) (t nil) (t t))))
    t)
+  "As in the community answer"
+  ((ch15-sleep-matrices 4/5 1/5)
+   '(((4/5 1/5) (1/5 4/5)) ((1/50 9/50 2/25 18/25) (21/100 49/100 9/100 21/100))))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_17
   "ch15-ex17: filtering and smoothing the sleep DBN by enumeration and elimination"
@@ -614,6 +672,13 @@
    (equal * ch15-smoothed))
   ((third ch15-smoothed)
    (= * (ch15-sleep-filter #'enumeration-ask *ch15-sleep-observations*)))
+  "As in the community answer: the filtered and the smoothed values"
+  ((list (loop for k from 1 to 3
+	       collect (ch15-round (ch15-sleep-filter #'enumeration-ask
+						      (subseq *ch15-sleep-observations* 0 k))
+				   4))
+	 (mapcar #'(lambda (p) (ch15-round p 4)) ch15-smoothed))
+   '((8643/10000 5010/10000 1045/10000) (7277/10000 2757/10000 1045/10000)))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_18
   "ch15-ex18: red eyes and sleep every day: filtering converges to a fixed point"
@@ -632,6 +697,16 @@
                                        (- (abs (- p ch15-sleep-fixed-point))))
                                    (rest *))
                            0)))
+  "As in the community answer: the filtered values from P(es_0) = 0.7, and"
+  "the fixed point (0.143 - sqrt(0.018169)) / 0.19"
+  ((loop for n from 1 to 4
+	 collect (ch15-round (first (hmm-filter *ch15-sleep-hmm* (make-list n :initial-element '(t t))))
+			     4))
+   '(1503/10000 541/10000 442/10000 433/10000))
+  ((list (ch15-round ch15-sleep-fixed-point 4)
+	 (/ (- 0.143d0 (sqrt 0.018169d0)) 0.19d0))
+   (and (= (first *) 432/10000)
+	(approximately-equal (second *) ch15-sleep-fixed-point 1e-9)))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_14
   "ch15-ex14: the Kalman variance converges to the root of its fixed-point equation"
@@ -642,6 +717,20 @@
                                      1e-6)))
           '((1d0 1d0) (2d0 1d0) (1d0 4d0) (0.5d0 3d0) (0.01d0 1d0)))
    t)
+  "As in the community answer: sigma_t^2 from sigma_0^2 = 1 at t = 1, 2,"
+  "3, 5, 10, and the limit"
+  ((mapcar #'(lambda (entry)
+	       (destructuring-bind (sx sz digits) entry
+		 (let ((v (ch15-kalman-variances sx sz 10)))
+		   (mapcar #'(lambda (x) (ch15-round x digits))
+			   (list (nth 0 v) (nth 1 v) (nth 2 v) (nth 4 v) (nth 9 v)
+				 (ch15-variance-fixed-point sx sz))))))
+	   '((1d0 1d0 3) (4d0 1d0 3) (1d0 4d0 3) (0.01d0 1d0 3) (1d0 0.01d0 5)))
+   '((667/1000 625/1000 619/1000 618/1000 618/1000 618/1000)
+     (833/1000 829/1000 828/1000 828/1000 828/1000 828/1000)
+     (1333/1000 1474/1000 1528/1000 1557/1000 1562/1000 1562/1000)
+     (502/1000 339/1000 259/1000 181/1000 120/1000 95/1000)
+     (995/100000 990/100000 990/100000 990/100000 990/100000 990/100000)))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_20
   "ch15-ex20: forward and backward elimination orders on the umbrella DBN"
@@ -655,6 +744,10 @@
                      (= sb (fifth (first *)))
                      (<= sf 3) (<= sb 3))))
           *))
+  "As in the community answer: P(r3 | u1, u2, u3) = 0.8945, with factors"
+  "of at most 2 variables"
+  ((ch15-umbrella-orders 3)
+   (and (approximately-equal (first *) 0.8945 1e-4) (= (fourth *) 2) (= (fifth *) 2)))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_6
   "ch15-ex06: perfect sensing singles out one cell, and small noise keeps"
@@ -667,6 +760,13 @@
 	   always (= (ch15-vector-argmax (ch15-maze-final-filter epsilon ch15-maze-path))
 		     exact)))
    t)
+  "As in the community answer: P((2, 3) | e) for epsilon = 0.2, 0.1, 0.01,"
+  "0.001"
+  ((mapcar #'(lambda (epsilon)
+	       (aref (ch15-maze-final-filter epsilon ch15-maze-path)
+		     (position '(2 3) (ch15-maze-cells) :test #'equal)))
+	   '(0.2d0 0.1d0 0.01d0 0.001d0))
+   (approximately-equal * '(0.7207 0.8569 0.9851 0.9985) 1e-4))
   ((every #'(lambda (row) (approximately-equal (reduce #'+ row) 1 1e-9))
 	  (multiple-value-bind (cells a) (ch15-maze-hmm 0.01d0)
 	    (loop for i below (length cells)
@@ -712,3 +812,4 @@
    (and (every #'(lambda (n) (>= n 21)) (first *))
 	(<= (third *) (+ (second *) 0.5))))
   )
+
