@@ -325,6 +325,94 @@
 			   (setf ok nil)))))))))
     (list risks ok)))
 
+;;;; Helpers for the values of the community answers
+
+(defparameter *ch13-answer-corpus*
+  (make-learning-problem
+   :attributes (mapcar #'(lambda (w) (list w 0 1)) *ch13-words*)
+   :goals '((topic sport politics))
+   :examples (append
+	      (mapcar #'(lambda (ws) (ch13-document ws 'sport))
+		      '((ball goal team) (goal team) (ball team)))
+	      (mapcar #'(lambda (ws) (ch13-document ws 'politics))
+		      '((vote party) (party law) (vote law party)))))
+  "The corpus of the community answer of exercise 13.28.")
+
+(defun ch13-slot-distribution (payouts)
+  "The distribution of the payout of the slot machine whose three reels
+  show BAR, BELL, LEMON or CHERRY with equal probability, as an alist
+  (payout . probability); PAYOUTS gives the payout of three equal symbols."
+  (let ((dist nil))
+    (dolist (r1 '(bar bell lemon cherry) (sort dist #'< :key #'car))
+      (dolist (r2 '(bar bell lemon cherry))
+	(dolist (r3 '(bar bell lemon cherry))
+	  (let ((win (cond ((and (eq r1 r2) (eq r2 r3)) (cdr (assoc r1 payouts)))
+			   ((and (eq r1 'cherry) (eq r2 'cherry)) 2)
+			   ((eq r1 'cherry) 1)
+			   (t 0))))
+	    (if (assoc win dist)
+		(incf (cdr (assoc win dist)) 1/64)
+	      (push (cons win 1/64) dist))))))))
+
+(defun ch13-median-plays (dist coins)
+  "The first number of plays after which the player who starts with COINS
+  coins, paying one per play, has gone broke with probability 1/2 or more,
+  and that probability."
+  (let ((purse (list (cons coins 1))) (broke 0) (plays 0))
+    (loop while (< broke 1/2)
+	  do (incf plays)
+	     (let ((next nil))
+	       (loop for (c . p) in purse
+		     do (loop for (w . q) in dist
+			      for left = (+ c -1 w)
+			      do (if (= left 0)
+				     (incf broke (* p q))
+				   (let ((entry (assoc left next)))
+				     (if entry
+					 (incf (cdr entry) (* p q))
+				       (push (cons left (* p q)) next))))))
+	       (setf purse next)))
+    (list plays broke)))
+
+(defun ch13-p-correct (n eps)
+  "The probability that at most one of n + 1 bits is wrong."
+  (+ (expt (- 1 eps) (+ n 1)) (* (+ n 1) eps (expt (- 1 eps) n))))
+
+(defun ch13-largest-n (eps delta)
+  (let ((n 0))
+    (loop while (>= (ch13-p-correct (+ n 1) eps) (- 1 delta)) do (incf n))
+    n))
+
+(defun ch13-de-finetti-payoffs (p-a-or-b &optional (stake 10))
+  "The payoffs to Agent 1, who believes P(a) = 2/5, P(b) = 3/10 and P(a or
+  b) = P-A-OR-B, when Agent 2 bets on a, on b and on not (a or b) at the
+  odds Agent 1 thinks fair, for (a b) = (T T), (T NIL), (NIL T), (NIL NIL)."
+  (loop for (a b) in '((t t) (t nil) (nil t) (nil nil))
+	collect (+ (if a (- (* stake 3/5)) (* stake 2/5))
+		   (if b (- (* stake 7/10)) (* stake 3/10))
+		   (if (or a b) (* stake (- 1 p-a-or-b)) (- (* stake p-a-or-b))))))
+
+(defun ch13-p-win (a b)
+  "The probability that the player needing A points wins against B, on a
+  fair coin."
+  (cond ((= a 0) 1)
+	((= b 0) 0)
+	(t (/ (+ (ch13-p-win (- a 1) b) (ch13-p-win a (- b 1))) 2))))
+
+(defun ch13-binomial (n k)
+  (if (or (= k 0) (= k n)) 1 (+ (ch13-binomial (- n 1) (- k 1)) (ch13-binomial (- n 1) k))))
+
+(defun ch13-xyz-joint (entries)
+  "The joint over X, Y, Z with ENTRIES for (T T T), (T T F), ... (F F F)."
+  (make-joint-prob-dist :variables '(x y z) :table (mapcar #'cons (all-assignments '(x y z))
+							   entries)))
+
+(defun ch13-x-independent-of-y-given-z? (joint)
+  (every #'(lambda (yz)
+	     (= (ch13-joint-p 'x (list (cons 'y (first yz)) (cons 'z (second yz))) joint)
+		(ch13-joint-p 'x (list (cons 'z (second yz))) joint)))
+	 '((t t) (t nil) (nil t) (nil nil))))
+
 (deftest exercises-ch13
   "Test the exercises of chapter 13"
 
@@ -348,11 +436,28 @@
 					    (ch13-or (ch13-holds 'toothache)
 						     (ch13-holds 'catch)))
 			1e-5))
+  "As in the community answer: P(cavity) = 0.2, P(toothache | cavity) ="
+  "0.6, and the sums 0.192 and 0.224 under the disjunctive evidence"
+  ((list (ch13-joint-p 'cavity nil *dentist-joint*)
+	 (ch13-joint-p 'toothache '((cavity . t)) *dentist-joint*)
+	 (ch13-joint-sum *dentist-joint* (ch13-and (ch13-holds 'cavity)
+						   (ch13-or (ch13-holds 'toothache)
+							    (ch13-holds 'catch))))
+	 (ch13-joint-sum *dentist-joint* (ch13-and #'(lambda (e) (not (cdr (assoc 'cavity e))))
+						   (ch13-or (ch13-holds 'toothache)
+							    (ch13-holds 'catch)))))
+   (approximately-equal * '(0.2 0.6 0.192 0.224) 1e-5))
 
   ;; 13-Quantifying-Uncertainity/ex_9
   "ch13-ex09: more queries on the dentist joint"
   ((ch13-joint-p 'catch nil *dentist-joint*)
    (approximately-equal * (ch13-joint-sum *dentist-joint* (ch13-holds 'catch)) 1e-5))
+  "As in the community answer: P(toothache) = 0.2 and P(cavity | catch) ="
+  "0.5294"
+  ((list (ch13-joint-p 'toothache nil *dentist-joint*)
+	 (/ (round (* 10000 (ch13-joint-p 'cavity '((catch . t)) *dentist-joint*)))
+	    10000))
+   (approximately-equal * '(0.2 5294/10000) 1e-5))
   ((ch13-joint-p 'cavity '((catch . t)) *dentist-joint*)
    (approximately-equal * (ch13-conditional *dentist-joint* (ch13-holds 'cavity)
 					    (ch13-holds 'catch))
@@ -384,17 +489,25 @@
   ((> (ch13-posterior 1/100 90/100 5/100) (ch13-posterior 1/100 95/100 10/100))
    (eq * (> (ch13-bayes-rule 1/100 90/100 5/100)
 	    (ch13-bayes-rule 1/100 95/100 10/100))))
+  "As in the community answer: 0.0876 and 0.1538"
+  ((list (round (* 10000 (ch13-posterior 1/100 95/100 10/100)))
+	 (round (* 10000 (ch13-posterior 1/100 90/100 5/100))))
+   '(876 1538))
 
   ;; 13-Quantifying-Uncertainity/ex_18
   "ch13-ex18: a positive test for a disease of prior 1/10000"
   ((ch13-posterior 1/10000 99/100 1/100)
    (= * (ch13-bayes-rule 1/10000 99/100 1/100)))
   ((< (ch13-posterior 1/10000 99/100 1/100) (ch13-posterior 1/100 99/100 1/100)) *)
+  "As in the community answer: 0.0098"
+  ((round (* 10000 (ch13-posterior 1/10000 99/100 1/100))) 98)
 
   ;; 13-Quantifying-Uncertainity/ex_19
   "ch13-ex19: a positive test for a disease of prior 1/100000"
   ((ch13-posterior 1/100000 99/100 1/100)
    (= * (ch13-bayes-rule 1/100000 99/100 1/100)))
+  "As in the community answer: 0.00099"
+  ((round (* 100000 (ch13-posterior 1/100000 99/100 1/100))) 99)
 
   ;; 13-Quantifying-Uncertainity/ex_22
   "ch13-ex22: the fake coin after K heads, for several N and K"
@@ -407,6 +520,14 @@
   ((< (ch13-fake-coin-posterior 5 1) (ch13-fake-coin-posterior 5 2)
       (ch13-fake-coin-posterior 5 3))
    *)
+  "As in the community answer: 2^k / (2^k + n - 1), and the procedure errs"
+  "with probability 0.014 for n = 10 and k = 6"
+  ((loop for n in '(2 5 10)
+	 always (loop for k in '(1 3 6)
+		      always (= (ch13-fake-coin-posterior n k)
+				(/ (expt 2 k) (+ (expt 2 k) n -1)))))
+   *)
+  ((/ (round (* 1000 (* 9/10 (expt 1/2 6)))) 1000) 14/1000)
 
   ;; 13-Quantifying-Uncertainity/ex_23
   "ch13-ex23: normalizing the unnormalized values of meningitis"
@@ -420,12 +541,19 @@
 	     (/ a b))
 	  (= (prob-dist-probability dist t) (/ a 1/100))))
    *)
+  "With P(s | not m) = 0.01, as in the community answer: the unnormalized"
+  "values 0.000014 and 0.0099998, and 0.0014 after normalizing"
+  ((let ((a (* 7/10 1/50000)) (b (* 1/100 (- 1 1/50000))))
+     (list a b (round (* 10000 (/ a (+ a b))))))
+   '(7/500000 49999/5000000 14))
 
   ;; 13-Quantifying-Uncertainity/ex_26
   "ch13-ex26: the colour of the taxi, with a 0.1 and a uniform prior"
   ((ch13-posterior 1/10 3/4 1/4) (= * (ch13-bayes-rule 1/10 3/4 1/4)))
   ((< (ch13-posterior 1/10 3/4 1/4) 1/2) *)
   ((ch13-posterior 1/2 3/4 1/4) (= * 3/4))
+  "As in the community answer: 0.25"
+  ((ch13-posterior 1/10 3/4 1/4) 1/4)
 
   ;; 13-Quantifying-Uncertainity/ex_27
   "ch13-ex27: naive Bayes with evidence on any subset of the effects"
@@ -438,6 +566,19 @@
 	    ((cough . nil) (ache . t) (sneeze . t))
 	    ((fever . nil) (cough . t) (ache . nil) (sneeze . nil))))
    *)
+  "The network of the community answer, P(cause) = 0.3 and three effects,"
+  "with E1 true, E3 false and E2 unobserved: 0.096 and 0.105, and 0.478"
+  ((setq ch13-cause-net
+	 (bayes-net '((cause () 3/10)
+		      (e1 (cause) (((t) . 4/5) ((nil) . 3/10)))
+		      (e2 (cause) (((t) . 2/5) ((nil) . 9/10)))
+		      (e3 (cause) (((t) . 3/5) ((nil) . 1/2)))))))
+  ((list (* 3/10 4/5 (- 1 3/5)) (* 7/10 3/10 (- 1 1/2))
+	 (probability-of t (enumeration-ask 'cause '((e1 . t) (e3 . nil))
+					    ch13-cause-net)))
+   (and (= (first *) 12/125) (= (second *) 21/200)
+	(= (third *) (/ 12/125 (+ 12/125 21/200)))
+	(= (round (* 1000 (third *))) 478)))
 
   ;; 13-Quantifying-Uncertainity/ex_30
   "ch13-ex30: pits in [1,3] and [2,2] with a pit prior of 0.01"
@@ -456,6 +597,10 @@
   ((> (ch13-joint-p 'p22 '((ok . t)) ch13-pits)
       (ch13-joint-p 'p22 '((ok . t)) (ch13-pit-joint 1/5)))
    *)
+  "As in the community answer: 0.0197 and 0.9902"
+  ((list (round (* 10000 (ch13-joint-p 'p13 '((ok . t)) ch13-pits)))
+	 (round (* 10000 (ch13-joint-p 'p22 '((ok . t)) ch13-pits))))
+   '(197 9902))
 
   ;; 13-Quantifying-Uncertainity/ex_3
   "ch13-ex03: the true statement holds on random joints, the false ones"
@@ -476,11 +621,26 @@
 				     (if (eq b c) 1 0)))))
   ((= (ch13-joint-p 'a '((b . t) (c . t)) ch13-p2) (ch13-joint-p 'a nil ch13-p2)) t)
   ((/= (ch13-joint-p 'b '((c . t)) ch13-p2) (ch13-joint-p 'b nil ch13-p2)) t)
+  "As in the community answer: P(a | b, c) = 0.5, P(b | c) = 1, P(b) = 0.5"
+  ((list (ch13-joint-p 'a '((b . t) (c . t)) ch13-p2) (ch13-joint-p 'b '((c . t)) ch13-p2)
+	 (ch13-joint-p 'b nil ch13-p2))
+   '(1/2 1 1/2))
+  "As in the community answer: a and b mutually exclusive, P(a) = 0.3,"
+  "P(b) = 0.5, c always true, a counterexample to statement 1"
+  ((setq ch13-p1 (ch13-abc-joint #'(lambda (a b c)
+				     (if c (cond ((and a b) 0) (a 3/10) (b 1/2) (t 1/5)) 0)))))
+  ((list (ch13-joint-p 'a '((b . t) (c . t)) ch13-p1) (ch13-joint-p 'b '((a . t) (c . t)) ch13-p1)
+	 (ch13-joint-p 'a '((c . t)) ch13-p1) (ch13-joint-p 'b '((c . t)) ch13-p1))
+   '(0 0 3/10 1/2))
   "A, B fair coins and C = A xor B: P(a | b) = P(a), not P(a | b, c) = P(a | c)"
   ((setq ch13-p3 (ch13-abc-joint #'(lambda (a b c) (if (eq c (not (eq a b))) 1 0)))))
   ((= (ch13-joint-p 'a '((b . t)) ch13-p3) (ch13-joint-p 'a nil ch13-p3)) t)
   ((/= (ch13-joint-p 'a '((b . t) (c . t)) ch13-p3) (ch13-joint-p 'a '((c . t)) ch13-p3))
    t)
+  "As in the community answer: P(a | b) = P(a | c) = 0.5, P(a | b, c) = 0"
+  ((list (ch13-joint-p 'a '((b . t)) ch13-p3) (ch13-joint-p 'a '((c . t)) ch13-p3)
+	 (ch13-joint-p 'a '((b . t) (c . t)) ch13-p3))
+   '(1/2 1/2 0))
 
   ;; 13-Quantifying-Uncertainity/ex_28
   "ch13-ex28: naive Bayes text categorization on a toy bag-of-words corpus"
@@ -488,6 +648,12 @@
   ((mapcar #'(lambda (words) (first (nb-predict ch13-nb (ch13-document words))))
 	   '((ball goal) (team) (vote law) (party)))
    '(sport sport politics politics))
+  "On the corpus of the community answer: \"ball goal\" is sport, as in the"
+  "answer, and \"vote law\" politics"
+  ((let ((nb (naive-bayes-learning *ch13-answer-corpus*)))
+     (mapcar #'(lambda (words) (first (nb-predict nb (ch13-document words))))
+	     '((ball goal) (vote law))))
+   '(sport politics))
 
   ;; 13-Quantifying-Uncertainity/ex_29
   "ch13-ex29: exactly 3 pits among the 13 unknown squares makes the pits"
@@ -498,6 +664,13 @@
   ((setq ch13-p22 (ch13-joint-p 'p22 '((b12 . t) (b21 . t)) ch13-exact))
    (= * (ch13-count-pits *ch13-unknown* #'ch13-exactly-3 'p22)))
   ((ch13-joint-p 'p31 '((b12 . t) (b21 . t)) ch13-exact) (= * ch13-p13))
+  "As in the community answer: 21/76 and 66/76 (the 13 squares are the 3 of"
+  "the frontier and 10 others), and 13/455 for two given squares against"
+  "1/5 for one"
+  ((list ch13-p13 ch13-p22) '(21/76 66/76))
+  ((list (/ (ch13-binomial 13 1) (ch13-binomial 15 3)) (/ (ch13-binomial 14 2) (ch13-binomial 15 3))
+	 (ch13-binomial 15 3))
+   '(13/455 1/5 455))
   "The prior is no longer a product: P(p13, p22) /= P(p13) P(p22)"
   ((abs (- (* (ch13-joint-p 'p13 '((p22 . t)) ch13-exact)
 	      (ch13-joint-p 'p22 nil ch13-exact))
@@ -518,4 +691,126 @@
   "least probability of death, as the full joint distribution gives it"
   ((setq ch13-risks (ch13-wumpus-risks 30))
    (and (second *) (> (first *) 10)))
+
+  ;; 13-Quantifying-Uncertainity/ex_11
+  "ch13-ex11: as in the community answer, the payback 61/64 of the slot"
+  "machine, a payout with probability 19/64 (7/64 more than the coin), and"
+  "the 640/3 plays of Wald's identity from 10 coins"
+  ((setq ch13-slot (ch13-slot-distribution '((bar . 20) (bell . 15) (lemon . 5) (cherry . 3)))))
+  ((list (loop for (w . p) in ch13-slot sum (* w p))
+	 (loop for (w . p) in ch13-slot when (> w 0) sum p)
+	 (loop for (w . p) in ch13-slot when (> w 1) sum p))
+   '(61/64 19/64 7/64))
+  ((/ 10 (- 1 61/64)) 640/3)
+
+  ;; 13-Quantifying-Uncertainity/ex_13
+  "ch13-ex13: as in the community answer, with eps = 0.001 and delta = 0.01"
+  "the largest n is 147"
+  ((ch13-largest-n 1/1000 1/100) 147)
+  ((list (round (* 1000000 (ch13-p-correct 147 1/1000)))
+	 (round (* 1000000 (ch13-p-correct 148 1/1000))))
+   '(990125 989998))
+
+  ;; 13-Quantifying-Uncertainity/ex_4
+  "ch13-ex4: as in the community answer, P(a ^ b) = 0.2, the two tables of"
+  "payoffs, and zero expectation"
+  ((+ 2/5 3/10 -1/2) 1/5)
+  ((list (ch13-de-finetti-payoffs 1/2) (ch13-de-finetti-payoffs 7/10))
+   '((-8 2 2 2) (-10 0 0 0)))
+  ((list (loop for p in '(1/5 1/5 1/10 1/2) for x in (ch13-de-finetti-payoffs 1/2) sum (* p x))
+	 (loop for p in '(0 2/5 3/10 3/10) for x in (ch13-de-finetti-payoffs 7/10) sum (* p x)))
+   '(0 0))
+
+  ;; 13-Quantifying-Uncertainity/ex_5
+  "ch13-ex5: as in the community answer, the atomic events exclude each"
+  "other, cover everything, and their disjunction over the models of a"
+  "proposition is equivalent to it"
+  ((setq ch13-atoms
+	 (mapcar #'(lambda (values)
+		     (conjunction (mapcar #'(lambda (s v) (if v s `(not ,s))) '(X1 X2 X3) values)))
+		 (all-assignments '(x1 x2 x3)))))
+  ((loop for (a . rest) on ch13-atoms
+	 always (loop for b in rest always (eq (validity `(and ,a ,b)) 'unsatisfiable)))
+   t)
+  ((validity (disjunction ch13-atoms)) 'valid)
+  ((every #'(lambda (phi)
+	      (eq (validity `(<=> ,(disjunction (remove-if-not
+						  #'(lambda (a) (eq (validity `(=> ,a ,phi)) 'valid))
+						  ch13-atoms))
+				   ,phi))
+		  'valid))
+	  '((=> X1 (or X2 (not X3))) (and (<=> X1 X2) X3) (or X1 X2 X3)))
+   t)
+
+  ;; 13-Quantifying-Uncertainity/ex_7
+  "ch13-ex7: as in the community answer, the poker hands, the royal flushes"
+  "and the fours of a kind"
+  ((ch13-binomial 52 5) 2598960)
+  ((multiple-value-list (floor 2598960 4)) '(649740 0))
+  ((loop for r below 13 sum (loop for kicker below 52 count (/= (floor kicker 4) r)))
+   (and (= * 624) (equal (multiple-value-list (floor 2598960 *)) '(4165 0))))
+
+  ;; 13-Quantifying-Uncertainity/ex_10
+  "ch13-ex10: as in the community answer, E needing 3 points against 5"
+  "wins with probability 99/128"
+  ((ch13-p-win 3 5) 99/128)
+  ((loop for a from 1 to 6
+	 always (loop for b from 1 to 6
+		      always (let ((n (+ a b -1)))
+			       (= (ch13-p-win a b)
+				  (/ (loop for k from a to n sum (ch13-binomial n k)) (expt 2 n))))))
+   t)
+
+  ;; 13-Quantifying-Uncertainity/ex_12
+  "ch13-ex12: as in the community answer, the payback 63/64, a payout with"
+  "probability 19/64 (7/64 a net gain), a mean of 512 plays (Wald) and a"
+  "median of 15 plays from 8 coins"
+  ((setq ch13-slot (ch13-slot-distribution '((bar . 21) (bell . 16) (lemon . 5) (cherry . 3)))))
+  ((list (loop for (w . p) in ch13-slot sum (* w p))
+	 (- 1 (cdr (assoc 0 ch13-slot)))
+	 (loop for (w . p) in ch13-slot when (> w 1) sum p)
+	 (/ 8 (- 1 63/64)))
+   '(63/64 19/64 7/64 512))
+  ((ch13-median-plays ch13-slot 8)
+   (and (= (first *) 15) (< (abs (- (second *) 0.514)) 5e-4)))
+
+  ;; 13-Quantifying-Uncertainity/ex_14
+  "ch13-ex14: as in the community answer, with eps = 0.002 and delta = 0.01"
+  "the largest n is 73"
+  ((ch13-largest-n 1/500 1/100) 73)
+  ((list (ch13-p-correct 73 1/500) (ch13-p-correct 74 1/500))
+   (approximately-equal * '(0.99018 0.98992) 1e-5))
+
+  ;; 13-Quantifying-Uncertainity/ex_17
+  "ch13-ex17: as in the community answer, with x equal to 0.9 or 0.1,"
+  "P(H2) = 0.5 but P(H2 | H1) = 0.82"
+  ((setq ch13-bias-net (bayes-net '((bias () 1/2)
+				    (h1 (bias) (((t) . 9/10) ((nil) . 1/10)))
+				    (h2 (bias) (((t) . 9/10) ((nil) . 1/10)))))))
+  ((list (probability-of t (enumeration-ask 'h2 nil ch13-bias-net))
+	 (probability-of t (enumeration-ask 'h2 '((h1 . t)) ch13-bias-net))
+	 (probability-of t (enumeration-ask 'h2 '((h1 . t) (bias . t)) ch13-bias-net))
+	 (probability-of t (enumeration-ask 'h2 '((h1 . t) (bias . nil)) ch13-bias-net)))
+   '(1/2 41/50 9/10 1/10))
+
+  ;; 13-Quantifying-Uncertainity/ex_25
+  "ch13-ex25: as in the community answer, X and Y are independent given Z"
+  "iff ag = ce and bh = df (entries a..h for TTT..FFF)"
+  ((every #'(lambda (params)
+	      (destructuring-bind (pz px1 px2 py1 py2) params
+		(let ((entries (loop for (x y z) in (all-assignments '(x y z))
+				     collect (* (if z pz (- 1 pz))
+						(let ((px (if z px1 px2))) (if x px (- 1 px)))
+						(let ((py (if z py1 py2))) (if y py (- 1 py)))))))
+		  (destructuring-bind (a b c d e f g h) entries
+		    (and (ch13-x-independent-of-y-given-z? (ch13-xyz-joint entries))
+			 (= (* a g) (* c e)) (= (* b h) (* d f)))))))
+	  '((1/2 1/3 3/4 2/5 1/7) (1/10 9/10 1/2 1/4 3/5) (3/4 1/5 1/5 5/6 1/3)))
+   t)
+  ((let ((entries '(1/8 1/16 1/8 1/16 1/4 1/8 1/8 1/8)))
+     (destructuring-bind (a b c d e f g h) entries
+       (list (ch13-x-independent-of-y-given-z? (ch13-xyz-joint entries))
+	     (and (= (* a g) (* c e)) (= (* b h) (* d f))))))
+   '(nil nil))
   )
+
