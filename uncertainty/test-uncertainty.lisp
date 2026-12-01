@@ -453,4 +453,85 @@ probability ( Earthquake ) { table 0.002, 0.998; }")))
   ((utility-of-belief (pomdp-value-iteration two-state-pomdp 0.1) '(1/2 1/2))
    (approximately-equal * 1/2 1e-6))
   ((nth-value 2 (generate-citation-world 0 3)) nil)
+  "HMMs with more states and symbols: Viterbi agrees with the enumeration"
+  "of all the paths, in exact arithmetic."
+  ((setq hmm3 (make-hmm :transition '((3/5 3/10 1/10) (1/5 1/2 3/10)
+                                      (1/10 1/5 7/10))
+                        :sensor '((a 7/10 1/5 1/10) (b 1/5 1/2 3/10)
+                                  (c 1/10 3/10 3/5))
+                        :prior '(1/3 1/3 1/3))))
+  ((let* ((ev '(a c b c))
+          (tt (hmm-transition hmm3))
+          (predicted (loop for j below 3
+                           collect (loop for i below 3
+                                         sum (* (nth i (hmm-prior hmm3))
+                                                (nth j (nth i tt))))))
+          (joint #'(lambda (path)
+                     (let ((p (* (nth (first path) predicted)
+                                 (nth (first path) (hmm-sensor-vector hmm3 'a)))))
+                       (loop for (previous s) on path
+                             for e in (rest ev)
+                             while s
+                             do (setf p (* p (nth s (nth previous tt))
+                                           (nth s (hmm-sensor-vector hmm3 e)))))
+                       p)))
+          (paths '(nil)))
+     (dotimes (k 4)
+       (setf paths (loop for path in paths
+                         nconc (loop for s below 3 collect (cons s path)))))
+     (multiple-value-bind (path probabilities) (hmm-viterbi hmm3 ev)
+       (and (equal path (the-biggest joint paths))
+            (= (* (car (last probabilities))
+                  (loop for j below 3
+                        sum (* (nth j predicted)
+                               (nth j (hmm-sensor-vector hmm3 'a)))))
+               (funcall joint path)))))
+   t)
+  ((forward-backward hmm3 '(a c b c))
+   (and (= (length *) 4) (every #'(lambda (s) (= (reduce #'+ s) 1)) *)))
+  "Sampling a deterministic HMM, and a mixture of two HMMs:"
+  ((setq hmm-ab (make-hmm :transition '((0 1) (1 0))
+                          :sensor '((x 1 0) (y 0 1))
+                          :prior '(1 0))))
+  ((multiple-value-list (hmm-sample hmm-ab 4)) '((1 0 1 0) (y x y x)))
+  ((setq hmm-c (make-hmm :transition '((1)) :sensor '((z 1)) :prior '(1))))
+  ((multiple-value-list (hmm-mixture (list hmm-ab hmm-c) '(1/4 3/4)))
+   (destructuring-bind (mix blocks) *
+     (and (equal blocks '((0 . 0) (0 . 1) (1 . 0)))
+          (equal (hmm-prior mix) '(1/4 0 3/4))
+          (equal (hmm-transition mix) '((0 1 0) (1 0 0) (0 0 1)))
+          (equal (hmm-sensor-vector mix 'z) '(0 0 1))
+          (equal (hmm-sensor-vector mix 'x) '(1 0 0))
+          "the filtered mass of each block is the posterior of its model"
+          (equal (hmm-forward mix (hmm-prior mix) 'y) '(0 1 0)))))
+  "The vacuum robot in a maze (Section 14.3.2), with its three policies:"
+  ((setq small-maze '("#####" "#...#" "#.#.#" "#####")))
+  ((multiple-value-list (maze-hmm small-maze 0.1d0))
+   (destructuring-bind (walk states) *
+     (and (equal states '((1 1) (1 2) (1 3) (2 1) (2 3)))
+          (every #'(lambda (row) (approximately-equal (reduce #'+ row) 1 1e-9))
+                 (hmm-transition walk))
+          "(1 2) has two free neighbours"
+          (= (nth 0 (nth 1 (hmm-transition walk))) 0.5d0)
+          "(2 1) has walls south, west and east"
+          (approximately-equal (nth 3 (hmm-sensor-vector walk '(nil t t t)))
+                               (expt 0.9d0 4) 1e-12)
+          (loop for i below 5
+                always (approximately-equal
+                        (loop for entry in (hmm-sensor walk)
+                              sum (nth i (cdr entry)))
+                        1 1e-9)))))
+  ((hmm-transition (maze-hmm small-maze 0.1d0 :policy :southeast :bias 1d0))
+   (and (approximately-equal (+ (nth 1 (first *)) (nth 3 (first *))) 1 1e-9)
+        "only the east neighbour of (1 2) is south or east of it"
+        (approximately-equal (nth 2 (second *)) 1 1e-9)))
+  ((multiple-value-list (maze-hmm small-maze 0.1d0 :policy :bump))
+   (destructuring-bind (bump states) *
+     (flet ((index (s) (position s states :test #'equal)))
+       (and (= (length states) 20)
+            (= (nth (index '((1 3) :e)) (nth (index '((1 2) :e)) (hmm-transition bump)))
+               1)
+            "blocked going east: west or south at random"
+            (= (nth (index '((2 3) :s)) (nth (index '((1 3) :e)) (hmm-transition bump)))
+               0.5d0)))))
   )
