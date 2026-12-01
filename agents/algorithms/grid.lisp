@@ -40,7 +40,7 @@
   ;; First, check to see if there is space
   (when (< (+ (object-size object) 
 	      (sum (object-contents container) #'object-size))
-	   (object-max-contents object))
+	   (object-max-contents container))
     ;; If there is, remove it from where it was.
     (remove-object object env) 
     ;; Now place it in its new container
