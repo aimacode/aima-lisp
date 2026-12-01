@@ -269,10 +269,31 @@
   "Tests of the exercises of chapter 6"
   ("search" / "test-exercises-ch06"))
 
+(def-aima-system exercises-ch07 (logic)
+  "Tests of the exercises of chapter 7"
+  ("logic" / "test-exercises-ch07"))
+
+(def-aima-system exercises-ch08 (logic)
+  "Tests of the exercises of chapter 8"
+  ("logic" / "test-exercises-ch08"))
+
+(def-aima-system exercises-ch09 (logic)
+  "Tests of the exercises of chapter 9"
+  ("logic" / "test-exercises-ch09"))
+
+(def-aima-system exercises-ch10 (planning)
+  "Tests of the exercises of chapter 10"
+  ("planning" / "test-exercises-ch10"))
+
+(def-aima-system exercises-ch11 (planning)
+  "Tests of the exercises of chapter 11"
+  ("planning" / "test-exercises-ch11"))
+
 (def-aima-system exercises ()
   "Tests of the exercises of the book, one system per chapter"
   exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
-  exercises-ch06)
+  exercises-ch06 exercises-ch07 exercises-ch08 exercises-ch09
+  exercises-ch10 exercises-ch11)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
