@@ -167,6 +167,68 @@
 		   (null length))))
 	   atoms)))
 
+;;;; SATPLAN with a disjunctive goal (exercise 10.18): one SAT call whose
+;;;; goal holds at some step up to T-MAX.  TRANSITIONS is an alist
+;;;; (state . ((action . next-state) ...)).
+
+(defun ch10-sym (kind x time)
+  (intern (format nil "~A_~A_~D" kind x time)))
+
+(defun ch10-pairs (xs)
+  (loop for (x . rest) on xs nconc (mapcar #'(lambda (y) (list x y)) rest)))
+
+(defun ch10-sat-plan-disjunctive (transitions init goal t-max)
+  "The action list of a plan reaching GOAL at some step, or NIL."
+  (let* ((states (mapcar #'car transitions))
+	 (actions (remove-duplicates
+		   (loop for (nil . moves) in transitions
+			 append (mapcar #'car moves))))
+	 (clauses (cons (ch10-sym 'S init 0)
+			(loop for x in states unless (eq x init)
+			      collect `(not ,(ch10-sym 'S x 0))))))
+    (dotimes (time t-max)
+      (push `(or ,@(mapcar #'(lambda (a) (ch10-sym 'A a time)) actions))
+	    clauses)
+      (dolist (pair (ch10-pairs actions))
+	(push `(or (not ,(ch10-sym 'A (first pair) time))
+		   (not ,(ch10-sym 'A (second pair) time)))
+	      clauses))
+      (dolist (x states)
+	(dolist (a actions)
+	  (let ((next (cdr (assoc a (cdr (assoc x transitions))))))
+	    (push (if next
+		      `(or (not ,(ch10-sym 'S x time)) (not ,(ch10-sym 'A a time))
+			   ,(ch10-sym 'S next (+ time 1)))
+		    `(or (not ,(ch10-sym 'S x time))
+			 (not ,(ch10-sym 'A a time))))
+		  clauses))))
+      (dolist (pair (ch10-pairs states))
+	(push `(or (not ,(ch10-sym 'S (first pair) (+ time 1)))
+		   (not ,(ch10-sym 'S (second pair) (+ time 1))))
+	      clauses)))
+    (push `(or ,@(loop for time from 0 to t-max
+		       collect (ch10-sym 'S goal time)))
+	  clauses)
+    (let ((model (dpll-satisfiable `(and ,@clauses))))
+      (when model
+	(loop for time below t-max
+	      collect (find-if #'(lambda (a)
+				   (and (consp model)
+					(eq (cdr (assoc (ch10-sym 'A a time) model))
+					    t)))
+			       actions))))))
+
+(defun ch10-run-transitions (transitions init plan)
+  "The states visited by PLAN from INIT."
+  (let ((state init))
+    (cons init (loop for a in plan
+		     do (setf state (cdr (assoc a (cdr (assoc state transitions)))))
+		     collect state))))
+
+(defparameter *ch10-line*
+  '((A (Left . A) (Right . B)) (B (Left . A) (Right . C))
+    (C (Left . B) (Right . C))))
+
 (deftest exercises-ch10
   "Test the exercises of chapter 10"
 
@@ -278,4 +340,26 @@
   "the level of the others is at most their optimal plan length"
   ((ch10-levels-bound-plans-p (make-spare-tire-problem)) t)
   ((ch10-levels-bound-plans-p (make-have-cake-problem)) t)
+
+  ;; 10-Classical-Planning/ex_16
+  "ch10-ex16: an illegal Shoot leaves the arrow and the wumpus as they were"
+  ((validity '(=> (and (<=> HaveArrow1 (and HaveArrow0 (not Shoot0)))
+		       (<=> WumpusAlive1
+			    (and WumpusAlive0 (not (and Shoot0 HaveArrow0))))
+		       (not HaveArrow0) Shoot0 WumpusAlive0)
+		  (and (not HaveArrow1) WumpusAlive1)))
+   'valid)
+  "while a legal Shoot does kill the wumpus:"
+  ((validity '(=> (and (<=> WumpusAlive1
+			    (and WumpusAlive0 (not (and Shoot0 HaveArrow0))))
+		       HaveArrow0 Shoot0 WumpusAlive0)
+		  (not WumpusAlive1)))
+   'valid)
+
+  ;; 10-Classical-Planning/ex_18
+  "ch10-ex18: one SAT call with the goal at some step up to T-max"
+  ((setq ch10-sat-plan (ch10-sat-plan-disjunctive *ch10-line* 'A 'C 4)))
+  ((length ch10-sat-plan) 4)
+  ((member 'C (ch10-run-transitions *ch10-line* 'A ch10-sat-plan)) *)
+  ((ch10-sat-plan-disjunctive *ch10-line* 'A 'C 1) nil)
   )
