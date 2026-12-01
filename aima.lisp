@@ -249,10 +249,22 @@
   ("perception" / "test-perception"
    ("algorithms" / "vision")))
 
+(def-aima-system exercises-ch05 (search)
+  "Tests of the exercises of chapter 5"
+  ("search" / "test-exercises-ch05"))
+
+(def-aima-system exercises-ch06 (search)
+  "Tests of the exercises of chapter 6"
+  ("search" / "test-exercises-ch06"))
+
+(def-aima-system exercises ()
+  "Tests of the exercises of the book, one system per chapter"
+  exercises-ch05 exercises-ch06)
+
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
   agents search logic planning uncertainty learning language
-  multiagent robotics perception)
+  multiagent robotics perception exercises)
 
 (def-aima-system everything ()
   "All the code, including the utilities"
