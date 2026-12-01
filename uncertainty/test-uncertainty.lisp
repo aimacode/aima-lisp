@@ -454,6 +454,168 @@ probability ( Earthquake ) { table 0.002, 0.998; }")))
   ((utility-of-belief (pomdp-value-iteration two-state-pomdp 0.1) '(1/2 1/2))
    (approximately-equal * 1/2 1e-6))
   ((nth-value 2 (generate-citation-world 0 3)) nil)
+  "Edge cases of sampling: one variable keeps its prior, evidence on the"
+  "query is a point mass, and no sample gives no estimate."
+  ((loop repeat 2000 count (event-value 'a (prior-sample one-node-net)))
+   (< 500 * 700))
+  ((rejection-sampling 'a nil one-node-net 2000)
+   (approximately-equal * '((t . 3/10) (nil . 7/10)) 0.05))
+  ((likelihood-weighting 'a nil one-node-net 2000)
+   (approximately-equal * '((t . 3/10) (nil . 7/10)) 0.05))
+  ((gibbs-ask 'a nil one-node-net 2000)
+   (approximately-equal * '((t . 3/10) (nil . 7/10)) 0.05))
+  ((rejection-sampling 'a '((a . t)) copy-net 100) '((t . 1) (nil . 0)))
+  ((likelihood-weighting 'a '((a . nil)) copy-net 100) '((t . 0) (nil . 1)))
+  ((gibbs-ask 'a '((a . t)) copy-net 100) '((t . 1) (nil . 0)))
+  ((list (rejection-sampling 'a nil copy-net 0)
+	 (likelihood-weighting 'a nil copy-net 0))
+   '(((t . 0) (nil . 0)) ((t . 0) (nil . 0))))
+  "A full joint with one variable, and evidence of probability 0."
+  ((prob-dist-table
+    (enumerate-joint-ask 'a nil (make-joint-prob-dist :variables '(a)
+						      :table '(((t) . 0.3)
+							       ((nil) . 0.7)))))
+   (approximately-equal * '((t . 0.3) (nil . 0.7)) 1e-6))
+  ((prob-dist-table
+    (enumerate-joint-ask 'cavity '((toothache . t)) 
+			 (make-joint-prob-dist :variables '(toothache cavity)
+					       :table '(((nil t) . 0.5)
+							((nil nil) . 0.5)))))
+   '((t . 0) (nil . 0)))
+  "A query that is not in the net has no distribution; an empty net, and a"
+  "BIF text with nothing, have no variable; BIF with one variable."
+  ((enumeration-ask 'zork nil one-node-net) nil)
+  ((bn-variables (bayes-net nil)) nil)
+  ((bn-variables (read-bif "")) nil)
+  ((enumeration-ask 'a nil (read-bif "network n { }
+variable a { type discrete [ 2 ] { yes, no }; }
+probability ( a ) { table 0.3, 0.7; }"))
+   (approximately-equal * '((yes . 0.3) (no . 0.7)) 1e-6))
+  ((handler-case (read-bif "probability ( b ) { table 0.3, 0.7; }")
+     (error () :error))
+   :error)
+  ((hybrid-likelihood-weighting 'c nil (hybrid-bayes-net
+					'((c :boolean () () ((() . 1)))))
+				10)
+   '((t . 1) (nil . 0)))
+  ((handler-case (hybrid-likelihood-weighting 'zork nil *crop-net* 10)
+     (error () :error))
+   :error)
+  "HMMs: impossible evidence gives zeros; one state; ties of Viterbi go to"
+  "the smallest index; a fixed lag of 0 is filtering; particles resampled"
+  "under impossible evidence keep their number."
+  ((setq stuck-hmm (make-hmm :transition '((1 0) (0 1))
+			     :sensor '((x 1 0) (y 0 1)) :prior '(1/2 1/2))))
+  ((list (hmm-filter stuck-hmm '(x y)) (forward-backward stuck-hmm '(x y)))
+   '((0 0) ((0 0) (0 0))))
+  ((setq one-state-hmm (make-hmm :transition '((1)) :sensor '((z 1)) :prior '(1))))
+  ((list (hmm-filter one-state-hmm '(z z)) (forward-backward one-state-hmm '(z z))
+	 (hmm-viterbi one-state-hmm '(z z)))
+   '((1) ((1) (1)) (0 0)))
+  ((hmm-viterbi (make-hmm :transition '((1/2 1/2) (1/2 1/2))
+			  :sensor '((x 1/2 1/2)) :prior '(1/2 1/2))
+		'(x x))
+   '(0 0))
+  ((mapcar (make-fixed-lag-smoother *umbrella-hmm* 0) '(t t))
+   (approximately-equal * (list (hmm-filter *umbrella-hmm* '(t))
+				(hmm-filter *umbrella-hmm* '(t t)))
+			1e-5))
+  ((particle-filtering 'x 5 (make-hmm :transition '((1 0) (0 1))
+				      :sensor '((x 0 0) (y 1 1)) :prior '(1/2 1/2)))
+   (and (= (length *) 5) (subsetp * '(0 1))))
+  ((particle-filtering 'z 3 one-state-hmm) '(0 0 0))
+  "Distributions: weights that sum to 0 stay 0, one value gets all."
+  ((prob-dist-table (make-prob-dist 'x '((a . 0) (b . 0)))) '((a . 0) (b . 0)))
+  ((prob-dist-table (make-prob-dist 'x '((a . 1/2)))) '((a . 1)))
+  "A DBN unrolled for one slice."
+  ((bn-variables (dbn-unroll *umbrella-dbn* 1)) '(rain_0 rain_1 umbrella_1))
+  "Open-universe models with nothing, or one thing, to generate: no letter,"
+  "a single letter, one citation, no station, aircraft never detected."
+  ((generate-markov-letters 0 '((#\a . 1)) nil) nil)
+  ((generate-markov-letters 5 '((#\a . 1)) nil) (every #'(lambda (c) (eql c #\a)) *))
+  ((let ((image (render nil 32 128)))
+     (loop for i below (array-total-size image) sum (row-major-aref image i)))
+   0)
+  ((multiple-value-list (generate-citation-world 1 1))
+   (destructuring-bind (researchers papers citations) *
+     (and (= (length researchers) 1) (= (length citations) 1)
+	  (member (citation-cited-paper (first citations)) papers))))
+  ((multiple-value-list (generate-seismic-world nil :duration 100))
+   (null (second *)))
+  ((multiple-value-list (generate-seismic-world '((0 0)) :event-rate 0
+						:noise-rate 0))
+   '(nil nil))
+  ((multiple-value-list (generate-radar-world 0)) '(nil nil))
+  ((nth-value 1 (generate-radar-world
+		 5 :aircraft-rate 1 :false-alarm-rate 0
+		 :detection-probability #'(lambda (x) (declare (ignore x)) 0)))
+   nil)
+  "Decisions: tied actions give the first one, an outcome of probability 0"
+  "does not count, and a DT agent with one possible state acts on it."
+  ((decision-network-best-action
+    (make-decision-network :bn (bayes-net '((rain () 3/10))) :decision 'umbrella
+                           :actions '(take leave) :utility-variables '(rain)
+                           :utility #'(lambda (action event)
+                                        (declare (ignore action event))
+                                        1))
+    nil)
+   'take)
+  ((multiple-value-list
+    (decision-network-best-action
+     (make-decision-network :bn (bayes-net '((rain () 0))) :decision 'umbrella
+			    :actions '(take leave) :utility-variables '(rain)
+			    :utility #'(lambda (action event)
+					 (if (eq (event-value 'rain event)
+						 (eq action 'take))
+					     1 0)))
+     nil))
+   '(leave 1))
+  ((funcall (make-information-gathering-agent
+             :belief '((1 . 1/2) (2 . 1/2)) :actions '(1 2)
+	     :utility #'(lambda (a s) (if (eql a s) 1 0)) :evidence nil)
+            nil)
+   1)
+  ((mapcar (make-dt-agent-program
+            :prior '((rain . 1)) :actions '(take leave)
+            :transition #'(lambda (s a s2) (declare (ignore a)) (if (eq s s2) 1 0))
+            :sensor #'(lambda (e s) (declare (ignore e s)) 1)
+            :utility #'(lambda (a s) (declare (ignore s)) (if (eq a 'take) 1 0)))
+           '(t nil))
+   '(take take))
+  "MDPs: zero rewards give zero utilities; policy iteration breaks ties at"
+  "random; a terminal state has no policy and keeps its reward."
+  ((setq zero-mdp (alists->mdp '((a (go ((w 1))))) '((a 0) (w 0))
+			       :initial-state 'a :terminal-states '(w))))
+  ((let ((u (value-iteration zero-mdp))) (list (gethash 'a u) (gethash 'w u)))
+   '(0 0))
+  ((setq tie-mdp (alists->mdp '((a (left ((w 1))) (right ((w 1))))) '((a -1) (w 5))
+			      :initial-state 'a :terminal-states '(w))))
+  ((let ((p (policy-iteration tie-mdp)))
+     (list (caar (gethash 'a p)) (gethash 'w p)))
+   (and (member (first *) '(left right)) (null (second *))))
+  ((gethash '(4 3) (value-iteration *4x3-mdp*)) 1)
+  ((mapcar #'cadr (gethash '(4 3) (mdp-model *4x3-mdp*))) '(nil nil nil nil))
+  ((let ((p (policy-iteration tie-mdp)))
+     (gethash 'w (value-determination p (copy-hash-table (mdp-rewards tie-mdp)
+							 #'identity)
+				      (mdp-model tie-mdp) (mdp-rewards tie-mdp))))
+   5)
+  ((hash-table-count (value-determination (make-hash-table :test #'equal)
+					  (make-hash-table :test #'equal)
+					  (make-hash-table) (make-hash-table)))
+   0)
+  "POMDPs: a lookahead of depth 0 values every action at 0; with one state,"
+  "rewards 1 and gamma 1/2 the utility is 2."
+  ((multiple-value-list (ddn-lookahead ddn-pomdp '(1 0) 0)) '(stay 0.0))
+  ((setq one-pomdp
+	 (make-pomdp :states '(0) :actions '(stay) :percepts '(0)
+		     :transition #'(lambda (s a s2) (declare (ignore s a s2)) 1)
+		     :sensor #'(lambda (e s) (declare (ignore e s)) 1)
+		     :reward #'(lambda (s) (declare (ignore s)) 1)
+		     :gamma 0.5)))
+  ((multiple-value-list (ddn-lookahead one-pomdp '(1) 2)) '(stay 1.5))
+  ((utility-of-belief (pomdp-value-iteration one-pomdp 0.01) '(1))
+   (approximately-equal * 2 0.02))
   "HMMs with more states and symbols: Viterbi agrees with the enumeration"
   "of all the paths, in exact arithmetic."
   ((setq hmm3 (make-hmm :transition '((3/5 3/10 1/10) (1/5 1/2 3/10)
