@@ -63,8 +63,8 @@
            (args (mapcar #'simp (rest e)))
            (u (first args))
            (v (car (last args))))
-      (flet ((is (a b) (expr-equal a b))
-             (opposite (a b) (or (is a (expr-negate b)) (is b (expr-negate a)))))
+      (labels ((is (a b) (expr-equal a b))
+               (opposite (a b) (or (is a (expr-negate b)) (is b (expr-negate a)))))
         (or (case op
               (+ (cond ((is v 0) u) ((is u 0) v) ((is u v) (make-expr '* 2 u))
                        ((opposite u v) 0)))

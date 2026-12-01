@@ -546,11 +546,14 @@
 	     (support-vectors ch18-svm)))
    (and * (every #'(lambda (d) (< (abs d) 1e-3)) *)))
   "As in the community answer: the separator is x1 x2 = 0, w = (0, -1) and"
-  "b = 0, with margin 1, and all four points are support vectors"
+  "b = 0, with margin 1, and all four points lie on the margin, so all are"
+  "support vectors (which of them get a nonzero alpha depends on the solver:"
+  "here two)"
   ((let ((w (svm-weights ch18-svm)))
-     (list w (svm-b ch18-svm) (/ 1 (sqrt (dot-product w w))) (length (support-vectors ch18-svm))))
+     (list w (svm-b ch18-svm) (/ 1 (sqrt (dot-product w w)))
+	   (mapcar #'(lambda (x) (abs (+ (dot-product w x) (svm-b ch18-svm)))) ch18-xs)))
    (and (approximately-equal (first *) '(0 -1) 1e-3) (< (abs (second *)) 1e-3)
-	(approximately-equal (third *) 1 1e-3) (= (fourth *) 4)))
+	(approximately-equal (third *) 1 1e-3) (approximately-equal (fourth *) '(1 1 1 1) 1e-3)))
 
   ;; 18-Learning-From-Examples/ex_23
   "ch18-ex23: a majority of K independent hypotheses errs as the binomial tail"
