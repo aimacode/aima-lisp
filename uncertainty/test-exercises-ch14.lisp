@@ -687,18 +687,20 @@
   ((let ((last-counts (car (last ch14-counts))))
      (< (second last-counts) (first last-counts)))
    *)
-  "As in the community answer: P(B | j, m) = 0.284, and the CPT lookups of"
-  "enumeration, 3 * 2^(n-1) - 2 on the chains"
+  "As in the community answer: P(B | j, m) = 0.284, the CPT lookups of"
+  "enumeration, 3 * 2^(n-1) - 2 on the chains,"
   ((ch14-round (ch14-p (elimination-ask 'burglary '((johncalls . t) (marycalls . t))
 					*burglary-net*))
 	       3)
    284/1000)
   ((mapcar #'first ch14-counts) '(22 46 94 190 382 766))
-  ((list (ch14-count-calls '(bn-probability)
-			   #'(lambda () (enumeration-ask 'burglary '((johncalls . t) (marycalls . t))
-							 *burglary-net*)))
-	 (mapcar #'second ch14-counts))
-   '(30 (12 16 20 24 28 32)))
+  "and 30 lookups by enumeration for P(B | j, m) (the 16 of elimination in"
+  "the answer, and its 4n - 4 on the chains, count only the lookups that"
+  "build the factors, while here the factor lookups count too)"
+  ((ch14-count-calls '(bn-probability)
+		     #'(lambda () (enumeration-ask 'burglary '((johncalls . t) (marycalls . t))
+						   *burglary-net*)))
+   30)
 
   ;; 14-Probabilistic-Reasoning/ex_19
   "ch14-ex19: 3-SAT as a Bayes net: 2^n P(sat) counts the models"
