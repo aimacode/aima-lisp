@@ -604,7 +604,7 @@
 			  :epochs 500 :weights '(0.1d0 0.1d0 0.1d0 0.1d0 0.1d0))
        (list (length history) (remove-duplicates history) w)))
    (and (= (first *) 500) (equal (second *) '(1/2))
-	(approximately-equal (third *) '(0.1 -0.9 0.1 0.1 0.1) 1e-9)))
+	(approximately-equal (third *) '(0.1d0 -0.9d0 0.1d0 0.1d0 0.1d0) 1d-9)))
 
   ;; 18-Learning-From-Examples/ex_27
   "ch18-ex27: the tree is consistent, and the perceptron is exact iff the"
