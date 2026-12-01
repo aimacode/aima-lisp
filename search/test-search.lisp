@@ -473,4 +473,249 @@
   ((list (cdr (assoc 'Zebra solution)) (cdr (assoc 'Japanese solution))
 	 (cdr (assoc 'Water solution)) (cdr (assoc 'Norwegian solution)))
    '(5 5 1 1))
+
+  "Edge cases: search from a start that is already a goal finds a solution"
+  "with no actions; from a start with no successors it finds none."
+  ((setq edge-searches
+	 '(breadth-first-search depth-first-search uniform-cost-search
+	   greedy-search tree-a*-search A*-search iterative-deepening-search
+	   recursive-best-first-search tree-ida*-search
+	   breadth-first-graph-search depth-first-graph-search
+	   no-duplicates-breadth-first-search bidirectional-search
+	   bidirectional-a*-search sma*-search)))
+  ((remove-if #'(lambda (search)
+		  (let ((node (funcall search (make-romanian-problem
+					       :initial-state 'Bucharest))))
+		    (and node (= 0 (node-depth node))
+			 (null (solution-actions node)))))
+	      edge-searches)
+   nil)
+  ((remove-if #'(lambda (search)
+		  (null (funcall search (make-online-graph-problem
+					 :initial-state 'a :goal 'b
+					 :graph '((a))))))
+	      edge-searches)
+   nil)
+  "Depth limit 0, and finite search trees without a solution:"
+  ((depth-limited-search (make-romanian-problem :initial-state 'Bucharest) 0)
+   (and (node-p *) (= 0 (node-depth *))))
+  ((depth-limited-search (make-romanian-problem) 0) :cut-off)
+  ((depth-limited-search (make-nqueens-problem :n 3) 10) nil)
+  ((iterative-deepening-search (make-nqueens-problem :n 3)) nil)
+  ((recursive-best-first-search (make-nqueens-problem :n 3)) nil)
+  ((tree-ida*-search (make-nqueens-problem :n 3)) nil)
+  "Uniform-cost search orders by path cost, so it finds the cheapest route:"
+  ((node-g-cost (uniform-cost-search (make-romanian-problem))) 418)
+  "Graph search and bidirectional search stop when the goal is unreachable:"
+  ((setq walled (make-grid-problem :initial-state '(0 0) :goal '(4 4)
+				   :width 5 :height 5
+				   :obstacles '((3 4) (4 3)))))
+  ((breadth-first-graph-search walled) nil)
+  ((depth-first-graph-search walled) nil)
+  ((bidirectional-search walled) nil)
+  ((node-g-cost (A*-search (make-grid-problem :initial-state '(2 2)
+					      :goal '(2 2)
+					      :width 5 :height 5)))
+   0)
+  ((node-depth (A*-search (make-8-puzzle-problem
+			   :initial-state *8-puzzle-goal*)))
+   0)
+  ((misplaced-tiles *8-puzzle-goal*) 0)
+  ((node-depth (breadth-first-graph-search
+		(make-pour-problem :initial-state '(4 0) :capacities '(5 3)
+				   :goals '(4))))
+   0)
+  "Jugs of 2 and 4 only ever hold even amounts:"
+  ((breadth-first-graph-search
+    (make-pour-problem :initial-state '(0 0) :capacities '(2 4) :goals '(3)))
+   nil)
+  "Every road of Romania has the same length in both directions:"
+  ((every #'(lambda (city)
+	      (every #'(lambda (road)
+			 (eql (cdr road)
+			      (road-distance (find-city (car road) *romania-map*)
+					     (city-name city))))
+		     (city-neighbors city)))
+	  *romania-map*)
+   t)
+  ((solution-actions nil) nil)
+  ((length (solution-nodes (create-start-node (make-romanian-problem)))) 1)
+  "A problem-solving agent that starts at the goal stays there:"
+  ((setq ps-env (problem->environment
+		 (make-romanian-problem :initial-state 'Bucharest))))
+  ((progn (setf (environment-stream ps-env) nil)
+	  (run-environment ps-env)
+	  (environment-state ps-env))
+   'Bucharest)
+
+  "Edge cases: local search.  Hill climbing returns the node when it ends"
+  "on a goal; on a single cell, or from the peak, nothing moves."
+  ((setq edge-grid '((1 2 3) (2 3 4) (3 4 5))))
+  ((hill-climbing-search (make-peak-finding-problem :initial-state '(0 0)
+						    :grid edge-grid
+						    :goal '(2 2)))
+   (and (node-p *) (equal (node-state *) '(2 2))))
+  ((node-state (nth-value 1 (hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid '((5))))))
+   '(0 0))
+  ((node-state (nth-value 1 (simulated-annealing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid '((5))))))
+   '(0 0))
+  "Simulated annealing with a temperature always 0 never moves:"
+  ((node-state (nth-value 1 (simulated-annealing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid edge-grid)
+			     #'(lambda (time) (declare (ignore time)) 0))))
+   '(0 0))
+  ((node-state (nth-value 1 (stochastic-hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(2 2)
+							:grid edge-grid))))
+   '(2 2))
+  ((node-state (nth-value 1 (first-choice-hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(2 2)
+							:grid edge-grid))))
+   '(2 2))
+  ((node-state (random-restart-search
+		#'(lambda ()
+		    (make-peak-finding-problem :initial-state '(2 2)
+					       :grid edge-grid))
+		1))
+   '(2 2))
+  "Local beam search with a single state climbs like hill climbing:"
+  ((node-state (nth-value 1 (local-beam-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid edge-grid)
+			     :k 1)))
+   '(2 2))
+  "The genetic algorithm with no generation returns the fittest individual,"
+  "and without mutation a uniform population stays the same:"
+  ((genetic-algorithm '((0 0) (1 1) (0 1)) #'(lambda (c) (count 1 c))
+		      :ngen 0)
+   '(1 1))
+  ((genetic-algorithm '((1 0 1) (1 0 1)) #'(lambda (c) (count 1 c))
+		      :ngen 5 :pmut 0)
+   '(1 0 1))
+  "AND-OR search from a goal returns the empty plan; an empty or failed"
+  "plan does not solve a dirty world; Suck on a clean square may soil it."
+  ((and-or-graph-search (make-erratic-vacuum-problem
+			 :initial-state '(A clean clean)))
+   nil)
+  ((and-or-plan-succeeds? (make-erratic-vacuum-problem) '(A dirty dirty) nil)
+   nil)
+  ((and-or-plan-succeeds? (make-erratic-vacuum-problem) '(A dirty dirty)
+			  :failure)
+   nil)
+  ((nondeterministic-results (make-erratic-vacuum-problem) '(A clean clean)
+			     'suck)
+   '((A clean clean) (A dirty clean)))
+  "Online agents that start at the goal stop at once; from State6 both"
+  "reach State5."
+  ((setq p (make-one-dim-state-space-problem :initial-state 'state5)))
+  ((multiple-value-list (run-online-agent (make-online-dfs-agent-program p) p))
+   '(state5 nil))
+  ((multiple-value-list (run-online-agent (make-lrta*-agent-program p) p))
+   '(state5 nil))
+  ((online-actions p 'nowhere) nil)
+  ((setq p (make-one-dim-state-space-problem :initial-state 'state6)))
+  ((run-online-agent (make-online-dfs-agent-program p) p) 'state5)
+  ((run-online-agent (make-lrta*-agent-program p) p) 'state5)
+
+  "Edge cases: games.  A full board is a draw with no legal move; with one"
+  "square left every algorithm plays it; on a 1x1 board X wins at once."
+  ((setq ttt (make-ttt-game)))
+  ((setq full (make-game-state
+	       :board (make-array '(3 3) :initial-contents
+				  '((X O X) (X O O) (O X X)))
+	       :players '(O X))))
+  ((game-over? ttt full) 'draw)
+  ((legal-moves ttt full) nil)
+  ((pick-random-move full ttt) 'nothing)
+  ((setq last-square (make-game-state
+		      :board (make-array '(3 3) :initial-contents
+					 '((X O X) (X O O) (O X -)))
+		      :players '(X O))))
+  ((minimax-decision last-square ttt) '(2 2))
+  ((alpha-beta-decision last-square ttt #'ttt-eval) '(2 2))
+  ((alpha-beta-cutoff-decision last-square ttt #'ttt-eval 1) '(2 2))
+  ((iterative-deepening-alpha-beta-decision last-square ttt #'ttt-eval
+					    :max-depth 1)
+   '(2 2))
+  ((monte-carlo-tree-search last-square ttt 10) '(2 2))
+  ((let* ((g (make-ttt-game :n 1))
+	  (s (make-move g (game-initial-state g) '(0 0))))
+     (list (game-over? g s) (getf (game-state-scores s) 'X)
+	   (getf (game-state-scores s) 'O)))
+   '(win 1 -1))
+  ((agent-score (agent-with-name 'X (run-game (make-ttt-game :n 1)))) 1)
+  "A terminal root, a certain chance node, ties (the first action wins)"
+  "and named terminals in expectiminimax:"
+  ((expectiminimax-value (make-chance-game-tree :root 7) 7) 7)
+  ((expectiminimax-value (make-chance-game-tree :root 'a
+						:nodes '((a chance (1 . 7))))
+			 'a)
+   7)
+  ((expectiminimax-decision (make-chance-game-tree
+			     :root 'a :nodes '((a max (x . 3) (y . 3)))))
+   'x)
+  ((expectiminimax-decision (make-chance-game-tree
+			     :root 'a :nodes '((a max (x . win) (y . lose)))
+			     :utilities '((win . 1) (lose . -1))))
+   'x)
+
+  "Edge cases: CSPs with a single variable, an empty domain, one color,"
+  "1 to 3 queens, a forward-checking wipe-out and a solved Sudoku."
+  ((backtracking-search (make-csp :domains '((A 1 2)))) '((A . 1)))
+  ((min-conflicts (make-csp :domains '((A 1 2))) :max-steps 1)
+   (member * '(((A . 1)) ((A . 2))) :test #'equal))
+  ((tree-csp-solver (make-csp :domains '((A 1 2)))) '((A . 1)))
+  ((ac-3 (make-csp :domains '((A 1 2)))) t)
+  ((ac-3b (make-csp :domains '((A 1 2)))) t)
+  ((ac-4 (make-csp :domains '((A 1 2)))) t)
+  ((backtracking-search (make-csp :domains '((A) (B 1)))) nil)
+  ((tree-csp-solver (make-csp :domains '((A)))) nil)
+  ((backtracking-search (make-map-coloring-csp '(R) "T: ")) '((T . R)))
+  ((backtracking-search (make-map-coloring-csp '(R) "A: B")) nil)
+  ((ac-3 (make-map-coloring-csp '(R) "A: B")) nil)
+  ((backtracking-search (make-queens-csp 1)) '((0 . 0)))
+  ((backtracking-search (make-queens-csp 2)) nil)
+  ((backtracking-search (make-queens-csp 3)) nil)
+  ((setq fc-csp (make-csp :domains '((A R) (B R))
+			  :neighbors (parse-neighbors "A: B")
+			  :constraint-fn #'different-values-constraint)))
+  ((progn (csp-support-pruning fc-csp)
+	  (forward-checking fc-csp 'A 'R (make-csp-assignment)
+			    (make-csp-removals)))
+   nil)
+  ((setq csp (make-australia-csp)))
+  ((mrv (make-csp-assignment) csp) (member * (csp-variables csp)))
+  ((lcv 'SA (make-csp-assignment) csp)
+   (and (= (length *) 3) (subsetp '(R G B) *)))
+  ((setq solved-sudoku
+	 "483921657967345821251876493548132976729564138136798245372689514814253769695417382"))
+  ((ac-3 (make-sudoku-csp solved-sudoku)) t)
+  ((sudoku-solution-string (backtracking-search (make-sudoku-csp solved-sudoku)))
+   (equal * solved-sudoku))
+  ((two-two-four-solution? '((T . 1) (W . 1) (O . 1) (F . 1) (U . 1) (R . 1)))
+   nil)
+  "N-ary CSPs: an unsatisfiable unary constraint, a CSP with no constraint,"
+  "the GAC heuristics, and crosswords with and without a fitting word."
+  ((setq bad-ncsp (make-nary-csp
+		   :domains '((a 1 2))
+		   :constraints (list (make-nary-constraint
+				       :scope '(a)
+				       :condition (is-constraint 3))))))
+  ((ac-solver bad-ncsp) nil)
+  ((ac-search-solver bad-ncsp) nil)
+  ((gac bad-ncsp) nil)
+  ((ac-solver (make-nary-csp :domains '((a 1)))) '((a . 1)))
+  ((let* ((c1 (make-nary-constraint :scope '(a b)))
+	  (c2 (make-nary-constraint :scope '(b)))
+	  (arcs (list (cons 'a c1) (cons 'b c2))))
+     (and (eq (no-heuristic arcs) (first arcs))
+	  (eq (sat-up arcs) (second arcs))))
+   t)
+  ((ac-solver (make-crossword-csp '("___") '("cat"))) (= (length *) 3))
+  ((ac-solver (make-crossword-csp '("___") '("at"))) nil)
   )
