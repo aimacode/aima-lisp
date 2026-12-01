@@ -10,10 +10,10 @@
 
 (defun make-random-agent-program (actions)
   "Return a program that ignores the percept and chooses one of ACTIONS at
-  random. [Section 2.4]"
+  random (no action, i.e., nil, when ACTIONS is empty). [Section 2.4]"
   #'(lambda (percept)
       (declare (ignore percept))
-      (random-element actions)))
+      (when actions (random-element actions))))
 
 (defun make-table-driven-agent-program (table)
   "Return a program that appends each percept to the percept sequence and
