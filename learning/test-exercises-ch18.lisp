@@ -393,6 +393,17 @@
 			 0
 		       (* (/ (reduce #'+ counts) n) (info counts)))))))))
 
+;;; A decision tree with the attributes written by name and the branches
+;;; sorted by value, to compare its structure
+
+(defun ch18-tree-structure (tree)
+  (if (atom tree)
+      tree
+    (cons (attribute-name (car tree))
+	  (sort (mapcar #'(lambda (branch) (cons (car branch) (ch18-tree-structure (cdr branch))))
+			(copy-list (cdr tree)))
+		#'< :key #'car))))
+
 (deftest exercises-ch18
   "Test the exercises of chapter 18"
 
@@ -419,6 +430,10 @@
 	   (let ((below (remove-if-not #'(lambda (e) (eql (attribute-value '(a2 0 1) e) 1)) examples)))
 	     (mapcar #'(lambda (a) (ch18-round (ch18-gain a below '(y 0 1)) 3)) '((a1 0 1) (a3 0 1))))))
    '((171/1000 420/1000 20/1000) (918/1000 252/1000)))
+
+  "As in the community answer, y = A1 and A2: the tree splits on A2, then"
+  "on A1"
+  ((ch18-tree-structure ch18-tree) '(a2 (0 . 0) (1 a1 (0 . 0) (1 . 1))))
 
   ;; 18-Learning-From-Examples/ex_10
   "ch18-ex10: three-input XOR needs a full tree of depth 3 and 8 leaves"
@@ -530,6 +545,12 @@
 			      (/ 1 norm)))
 	     (support-vectors ch18-svm)))
    (and * (every #'(lambda (d) (< (abs d) 1e-3)) *)))
+  "As in the community answer: the separator is x1 x2 = 0, w = (0, -1) and"
+  "b = 0, with margin 1, and all four points are support vectors"
+  ((let ((w (svm-weights ch18-svm)))
+     (list w (svm-b ch18-svm) (/ 1 (sqrt (dot-product w w))) (length (support-vectors ch18-svm))))
+   (and (approximately-equal (first *) '(0 -1) 1e-3) (< (abs (second *)) 1e-3)
+	(approximately-equal (third *) 1 1e-3) (= (fourth *) 4)))
 
   ;; 18-Learning-From-Examples/ex_23
   "ch18-ex23: a majority of K independent hypotheses errs as the binomial tail"
@@ -774,6 +795,12 @@
 		   (learning-problem-attributes p))
 	   (ch18-minimal-forks (learning-problem-examples p) (learning-problem-attributes p) '(y 0 1))))
    '((0 0 1887/10000) 3))
+  "and, as in the community answer, the greedy tree splits on A3, then on"
+  "A1 in both branches, with 6 leaves at depth 3"
+  ((ch18-tree-structure
+    (decision-tree-learning (ch18-problem '(a1 a2 a3) 'y '((0 1 1 1) (0 1 1 1) (1 0 1 1) (1 0 0 1)
+							   (0 0 0 0) (0 0 0 0) (1 1 0 0) (1 1 1 0)))))
+   '(a3 (0 a1 (0 . 0) (1 a2 (0 . 1) (1 . 0))) (1 a1 (0 . 1) (1 a2 (0 . 1) (1 . 0)))))
 
   ;; 18-Learning-From-Examples/ex_11
   "ch18-ex11: on XOR, chi-squared pruning removes the split top-down only"
