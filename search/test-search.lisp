@@ -621,6 +621,85 @@
   ((setq p (make-one-dim-state-space-problem :initial-state 'state6)))
   ((run-online-agent (make-online-dfs-agent-program p) p) 'state5)
   ((run-online-agent (make-lrta*-agent-program p) p) 'state5)
+  "Ties: on a diamond of unit roads both routes cost 2, and uniform-cost and"
+  "best-first search return one of them."
+  ((setq diamond (make-route-finding-problem
+		  :initial-state 'A :goal 'D
+		  :map '((A (0 0) ((B . 1) (C . 1))) (B (1 1) ((A . 1) (D . 1)))
+			 (C (1 -1) ((A . 1) (D . 1))) (D (2 0) ((B . 1) (C . 1)))))))
+  ((let ((node (uniform-cost-search diamond)))
+     (list (node-g-cost node) (solution-actions node)))
+   (and (= (first *) 2) (member (second *) '((B D) (C D)) :test #'equal)))
+  ((let ((node (best-first-search diamond #'node-g-cost)))
+     (list (node-g-cost node) (solution-actions node)))
+   (and (= (first *) 2) (member (second *) '((B D) (C D)) :test #'equal)))
+  "A problem-solving agent whose problem has no solution does nothing; an"
+  "8-puzzle with two tiles swapped cannot be solved; one queen, and a tour"
+  "of one city, are solved at once."
+  ((let ((env (problem->environment
+	       (make-online-graph-problem :initial-state 'a :goal 'b
+					  :graph '((a))))))
+     (setf (environment-stream env) nil)
+     (run-environment env)
+     (environment-state env))
+   'a)
+  ((8-puzzle-solvable? (8-puzzle-state 2 1 3 8 0 4 7 6 5)) nil)
+  ((8-puzzle-solvable? *8-puzzle-goal*) t)
+  ((loop repeat 10 always (8-puzzle-solvable? (random-8-puzzle-state))) t)
+  ((node-depth (A*-search (make-nqueens-problem :n 1))) 1)
+  ((let ((node (A*-search (make-tsp-problem :map '((A (0 0) ()))))))
+     (list (solution-actions node) (node-g-cost node)))
+   '(nil 0))
+  "Hill climbing from the peak, or on a plateau, does not move; local beam"
+  "search from the peak stays there; random restart with no restart finds"
+  "nothing; a population that is already fit enough is returned."
+  ((multiple-value-list
+    (hill-climbing-search (make-peak-finding-problem :initial-state '(2 2)
+						     :grid edge-grid)))
+   (and (null (first *)) (equal (node-state (second *)) '(2 2))))
+  ((node-state (nth-value 1 (hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid '((1 1) (1 1))))))
+   '(0 0))
+  ((node-state (nth-value 1 (local-beam-search
+			     (make-peak-finding-problem :initial-state '(2 2)
+							:grid edge-grid))))
+   '(2 2))
+  ((random-restart-search #'(lambda ()
+			      (make-peak-finding-problem :initial-state '(0 0)
+							 :grid edge-grid))
+			  0)
+   nil)
+  ((genetic-algorithm '((1 1) (1 1)) #'(lambda (c) (count 1 c))
+		      :f-thres 2 :pmut 0)
+   '(1 1))
+  "Stochastic and first-choice hill climbing on a single cell stay there."
+  ((node-state (nth-value 1 (stochastic-hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid '((5))))))
+   '(0 0))
+  ((node-state (nth-value 1 (first-choice-hill-climbing-search
+			     (make-peak-finding-problem :initial-state '(0 0)
+							:grid '((5))))))
+   '(0 0))
+  "AND-OR search fails when the only action never leaves the start; an"
+  "online DFS agent with no goal explores and stops where it started."
+  ((progn
+     (defstructure (stay-problem (:include nondeterministic-problem)))
+     (defmethod nondeterministic-actions ((problem stay-problem) state)
+       (declare-ignore state)
+       '(stay))
+     (defmethod nondeterministic-results ((problem stay-problem) state action)
+       (declare-ignore action)
+       (list state))
+     (and-or-graph-search (make-stay-problem :initial-state 'a :goal 'z)))
+   :failure)
+  ((setq nogoal (make-online-graph-problem
+		 :initial-state 'a :goal 'z
+		 :graph '((a (right . b)) (b (left . a))))))
+  ((multiple-value-list
+    (run-online-agent (make-online-dfs-agent-program nogoal) nogoal))
+   '(a (right left right left)))
 
   "Edge cases: games.  A full board is a draw with no legal move; with one"
   "square left every algorithm plays it; on a 1x1 board X wins at once."
@@ -649,6 +728,37 @@
 	   (getf (game-state-scores s) 'O)))
    '(win 1 -1))
   ((agent-score (agent-with-name 'X (run-game (make-ttt-game :n 1)))) 1)
+  "At a terminal state there is no move to choose; with every move tied"
+  "(no one can win on a 2x2 board with k = 3) the first legal move is"
+  "chosen; a game that starts over is played for one step only."
+  ((list (minimax-decision full ttt) (alpha-beta-decision full ttt #'ttt-eval)
+	 (alpha-beta-cutoff-decision full ttt #'ttt-eval 1)
+	 (iterative-deepening-alpha-beta-decision full ttt #'ttt-eval
+						  :max-depth 1)
+	 (monte-carlo-tree-search full ttt 10))
+   '(nil nil nil nil nil))
+  ((let* ((g (make-ttt-game :n 2 :k 3)) (s (game-initial-state g)))
+     (list (minimax-decision s g) (alpha-beta-decision s g #'ttt-eval)
+	   (first (legal-moves g s))))
+   (every #'(lambda (move) (equal move (third *))) *))
+  ((let ((env (run-game (make-ttt-game :n 0)
+			:agents '(random-game-agent random-game-agent))))
+     (list (environment-step env) (mapcar #'agent-score (environment-agents env))))
+   '(1 (0 0)))
+  "Depth 0: alpha-beta with a cutoff evaluates the moves at once, iterative"
+  "deepening does no iteration, and MCTS with no playout takes the first"
+  "legal move; a random player with one legal move plays it."
+  ((alpha-beta-cutoff-decision last-square ttt #'ttt-eval 0) '(2 2))
+  ((iterative-deepening-alpha-beta-decision last-square ttt #'ttt-eval
+					    :max-depth 0)
+   nil)
+  ((monte-carlo-tree-search last-square ttt 0) '(2 2))
+  ((monte-carlo-tree-search (game-initial-state ttt) ttt 0)
+   (equal * (first (legal-moves ttt (game-initial-state ttt)))))
+  ((pick-random-move last-square ttt) '(2 2))
+  ((expectiminimax-decision (make-chance-game-tree
+			     :root 'a :nodes '((a max (x . 3)))))
+   'x)
   "A terminal root, a certain chance node, ties (the first action wins)"
   "and named terminals in expectiminimax:"
   ((expectiminimax-value (make-chance-game-tree :root 7) 7) 7)
@@ -718,6 +828,64 @@
    t)
   ((ac-solver (make-crossword-csp '("___") '("cat"))) (= (length *) 3))
   ((ac-solver (make-crossword-csp '("___") '("at"))) nil)
+  "Empty domains wipe out arc consistency; a CSP with no variables has the"
+  "empty assignment (which is also nil); one variable gets its value."
+  ((setq empty-dom #'(lambda ()
+			(make-csp :domains '((A) (B 1))
+				  :neighbors (parse-neighbors "A: B")
+				  :constraint-fn #'different-values-constraint))))
+  ((ac-3 (funcall empty-dom)) nil)
+  ((ac-3b (funcall empty-dom)) nil)
+  ((ac-4 (funcall empty-dom)) nil)
+  ((backtracking-search (make-csp :domains nil)) nil)
+  ((setq one-var (make-csp :domains '((A 1 2)))))
+  ((progn (csp-support-pruning one-var)
+	  (forward-checking one-var 'A 1 (make-csp-assignment) (make-csp-removals)))
+   t)
+  ((progn (csp-support-pruning one-var)
+	  (mac one-var 'A 1 (make-csp-assignment) (make-csp-removals)))
+   t)
+  ((backtracking-search one-var :inference #'forward-checking) '((A . 1)))
+  ((backtracking-search one-var :inference #'mac) '((A . 1)))
+  ((mrv (make-csp-assignment) one-var) 'A)
+  ((lcv 'A (make-csp-assignment) (make-csp :domains '((A 1 2)))) '(1 2))
+  ((lcv 'SA (make-csp-assignment) (make-australia-csp)) '(R G B))
+  "Min-conflicts with no step fails even on a solved Sudoku, which one step"
+  "keeps [Fig. 6.9]; an unsolvable Sudoku and a one-color chain have no"
+  "solution."
+  ((min-conflicts (make-sudoku-csp solved-sudoku) :max-steps 0) nil)
+  ((sudoku-solution-string (min-conflicts (make-sudoku-csp solved-sudoku)
+					  :max-steps 1))
+   (equal * solved-sudoku))
+  ((setq bad-sudoku (concatenate 'string "11" (subseq solved-sudoku 2))))
+  ((ac-3 (make-sudoku-csp bad-sudoku)) nil)
+  ((backtracking-search (make-sudoku-csp bad-sudoku)) nil)
+  ((tree-csp-solver (make-map-coloring-csp '(R) "A: B")) nil)
+  "Ties of the arc heuristics keep the order of the arcs."
+  ((let ((csp (make-csp :domains '((A 1 2) (B 1 2))
+			:neighbors (parse-neighbors "A: B")
+			:constraint-fn #'different-values-constraint)))
+     (csp-support-pruning csp)
+     (list (no-arc-heuristic csp '((A . B) (B . A)))
+	   (dom-j-up csp '((A . B) (B . A)))))
+   '((A . B) (A . B)))
+  ((let* ((c1 (make-nary-constraint :scope '(a b)))
+	  (c2 (make-nary-constraint :scope '(b c)))
+	  (arcs (list (cons 'a c1) (cons 'b c2))))
+     (list (eq (sat-up arcs) (first arcs)) (eq (no-heuristic arcs) (first arcs))))
+   '(t t))
+  "N-ary CSPs with no variable, an empty domain or a single value; a domain"
+  "of one value splits into nothing and itself."
+  ((ac-solver (make-nary-csp :domains nil)) nil)
+  ((ac-search-solver (make-nary-csp :domains nil)) nil)
+  ((ac-solver (make-nary-csp :domains '((a)))) nil)
+  ((ac-search-solver (make-nary-csp :domains '((a)))) nil)
+  ((ac-solver (make-nary-csp :domains '((a 7)))) '((a . 7)))
+  ((ac-search-solver (make-nary-csp :domains '((a 7)))) '((a . 7)))
+  ((multiple-value-list (partition-domain '(1))) '(nil (1)))
+  "Kakuro: a single cell takes the sum of its clue, unless no digit fits."
+  ((ac-solver (make-kakuro-csp '((* (3 nil)) ((nil 3) _)))) '(("X0101" . 3)))
+  ((ac-solver (make-kakuro-csp '((* (4 nil)) ((nil 3) _)))) nil)
 
   "The polygon world of exercise 4.12: the geometry of a square obstacle,"
   "a move stopped by it, and the reward and teleport at the goal."
