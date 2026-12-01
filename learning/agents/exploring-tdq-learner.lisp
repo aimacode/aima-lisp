@@ -3,10 +3,13 @@
 ;;; Works without a model by using the stochastic sampling to
 ;;; mirror the effect of averaging using the model.
 
-(defun make-exploring-tdq-learner (actions)
+;;; The table of Q-values may be passed in, to inspect it, as the table of
+;;; utilities of the passive learners.
+
+(defun make-exploring-tdq-learner (actions
+				   &optional (Q (make-hash-table :test #'equal)))
   (let ((i nil)           ;;; the previous state visited
 	(a nil)           ;;; the last action taken
-	(Q (make-hash-table :test #'equal))
 	(N (make-hash-table :test #'equal))
 	(Ri nil))         ;;; reward received in state i
     #'(lambda (e)
