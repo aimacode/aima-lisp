@@ -42,6 +42,20 @@
   ((length (monte-carlo-localization '((0 0) 0) '(50 50 50 50) 20
                                      robot-motion range-sensor robot-map))
    20)
+  "With impossible evidence the new samples are drawn from the moved ones;"
+  "no sample asked for gives none."
+  ((let ((samples (loop repeat 20 collect (list 9 8 (random 4)))))
+     (list samples
+	   (monte-carlo-localization '((0 0) 0) '(50 50 50 50) 20
+				     robot-motion range-sensor robot-map samples)))
+   (destructuring-bind (before after) *
+     (and (= (length after) 20)
+	  (subsetp after (mapcar #'(lambda (s) (funcall robot-motion s '(0 0) 0))
+				 before)
+		   :test #'equal))))
+  ((monte-carlo-localization '((0 0) 0) '(5 6 2 9) 0
+			     robot-motion range-sensor robot-map)
+   nil)
   "A robot in an obstacle senses range 0 in every direction."
   ((loop for j below 4 collect (grid-ray-cast j '(4 1 0) robot-map)) '(0 0 0 0))
   )
