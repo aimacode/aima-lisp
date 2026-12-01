@@ -258,6 +258,205 @@
     (dotimes (i steps pi-vector)
       (setf pi-vector (matrix-vector-multiply (transpose matrix) pi-vector)))))
 
+;;; Arc reversal on a Boolean network
+
+(defun ch14-cpt-of (parents fn)
+  "A Boolean CPT on PARENTS whose entry for each assignment, given as an
+  event, is (FN event)."
+  (mapcar #'(lambda (vals) (cons vals (funcall fn (mapcar #'cons parents vals))))
+	  (all-assignments parents)))
+
+(defun ch14-reverse-arc (bn x y)
+  "The network BN with the arc X -> Y reversed: Y gets the parents of X and
+  its own (but X), X gets those and Y, and the new CPTs come from
+  P(y | ...) = sum_x P(y | x, ...) P(x | ...) and Bayes' rule.  X and Y must
+  be consecutive in the topological order, or have no node between them
+  that depends on X."
+  (let* ((node-x (bn-variable-node x bn))
+	 (node-y (bn-variable-node y bn))
+	 (y-parents (remove-duplicates (append (remove x (bn-node-parents node-y))
+					       (bn-node-parents node-x))
+				       :from-end t))
+	 (x-parents (append y-parents (list y))))
+    (flet ((joint-xy (xv yv event)
+	     ;; P(x, y | the parents of both), from the old CPTs
+	     (let ((full (extend-event (extend-event event x xv) y yv)))
+	       (* (bn-probability node-x xv full) (bn-probability node-y yv full)))))
+      (let ((new-y (make-bn-node
+		    :variable y :parents y-parents
+		    :cpt (ch14-cpt-of y-parents
+				      #'(lambda (e) (+ (joint-xy t t e) (joint-xy nil t e))))))
+	    (new-x (make-bn-node
+		    :variable x :parents x-parents
+		    :cpt (ch14-cpt-of x-parents
+				      #'(lambda (e)
+					  (let ((yv (event-value y e)))
+					    (/ (joint-xy t yv e)
+					       (+ (joint-xy t yv e) (joint-xy nil yv e)))))))))
+	(make-bayes-net
+	 :nodes (loop for node in (bayes-net-nodes bn)
+		      for v = (bn-node-variable node)
+		      unless (eq v x)
+			append (if (eq v y) (list new-y new-x) (list node))))))))
+
+(defun ch14-random-cpt (parents)
+  (ch14-cpt-of parents #'(lambda (e) (declare (ignore e)) (+ 0.05d0 (random 0.9d0)))))
+
+(defun ch14-random-uvwxy-net ()
+  "U -> X, V -> X, V -> Y, W -> Y, X -> Y with random CPTs."
+  (bayes-net `((u () ,(+ 0.05d0 (random 0.9d0)))
+	       (v () ,(+ 0.05d0 (random 0.9d0)))
+	       (w () ,(+ 0.05d0 (random 0.9d0)))
+	       (x (u v) ,(ch14-random-cpt '(u v)))
+	       (y (x v w) ,(ch14-random-cpt '(x v w))))))
+
+(defun ch14-parameters (bn)
+  "The number of independent parameters of a Boolean network."
+  (reduce #'+ (bayes-net-nodes bn) :key #'(lambda (node) (length (bn-node-cpt node)))))
+
+(defun ch14-same-joint-p (bn1 bn2 tolerance)
+  "Do the two networks give every complete event the same probability?"
+  (let ((variables (bn-variables bn1)))
+    (every #'(lambda (vals)
+	       (let ((event (mapcar #'cons variables vals)))
+		 (approximately-equal (ch14-joint-entry bn1 event)
+				      (ch14-joint-entry bn2 event) tolerance)))
+	   (all-assignments variables))))
+
+;;; The handedness network (a): the gene of the child from those of the parents
+
+(defun ch14-handedness-net (q m)
+  "Gf and Gm are left-handed genes with prior Q; the child gets the gene of
+  a parent chosen at random, mutated with probability M."
+  (bayes-net `((gf () ,q)
+	       (gm () ,q)
+	       (gc (gf gm) ,(ch14-cpt-of '(gf gm)
+					 #'(lambda (e)
+					     (+ (* 1/2 (if (event-value 'gf e) (- 1 m) m))
+						(* 1/2 (if (event-value 'gm e) (- 1 m) m)))))))))
+
+(defun ch14-handedness-map (q m)
+  "P(Gc = l) written out from the prior Q of the parents' genes."
+  (+ (* q q (- 1 m)) (* 2 q (- 1 q) 1/2) (* (- 1 q) (- 1 q) m)))
+
+;;; The nuclear power station: T high temperature, G high reading, A alarm,
+;;; FG faulty gauge, FA faulty alarm
+
+(defun ch14-nuclear-net (x y)
+  "The gauge reads right with probability X when it works and Y when it
+  is faulty (more likely at high temperature); the alarm sounds when it
+  works and the reading is high."
+  (bayes-net `((temp () 1/10)
+	       (fg (temp) (((t) . 3/10) ((nil) . 1/20)))
+	       (fa () 1/50)
+	       (g (temp fg) ,(ch14-cpt-of '(temp fg)
+					  #'(lambda (e)
+					      (let ((right (if (event-value 'fg e) y x)))
+						(if (event-value 'temp e) right (- 1 right))))))
+	       (a (g fa) ,(ch14-cpt-of '(g fa)
+				       #'(lambda (e)
+					   (if (and (event-value 'g e) (not (event-value 'fa e)))
+					       1 0)))))))
+
+;;; Sampling a discrete distribution: by the CDF and by an alias table
+
+(defun ch14-alias-table (distribution)
+  "Vose's alias table of an alist DISTRIBUTION: a vector of (value
+  probability alias) triples, one per value."
+  (let* ((k (length distribution))
+	 (values (map 'vector #'car distribution))
+	 (scaled (map 'vector #'(lambda (pair) (* k (cdr pair))) distribution))
+	 (prob (make-array k :initial-element 1))
+	 (alias (make-array k :initial-element nil))
+	 (small nil) (large nil))
+    (dotimes (i k)
+      (if (< (aref scaled i) 1) (push i small) (push i large)))
+    (loop while (and small large)
+	  do (let ((s (pop small)) (l (pop large)))
+	       (setf (aref prob s) (aref scaled s)
+		     (aref alias s) l)
+	       (decf (aref scaled l) (- 1 (aref scaled s)))
+	       (if (< (aref scaled l) 1) (push l small) (push l large))))
+    (let ((table (make-array k)))
+      (dotimes (i k table)
+	(setf (aref table i)
+	      (list (aref values i) (aref prob i)
+		    (and (aref alias i) (aref values (aref alias i)))))))))
+
+(defun ch14-alias-sample (table)
+  "Constant time: a uniform column, then its value or its alias."
+  (destructuring-bind (value p alias) (aref table (random (length table)))
+    (if (or (null alias) (< (random 1.0d0) p)) value alias)))
+
+(defun ch14-frequencies (sampler values n)
+  (let ((counts (mapcar #'(lambda (v) (cons v 0)) values)))
+    (dotimes (i n)
+      (incf (cdr (assoc (funcall sampler) counts))))
+    (mapcar #'(lambda (pair) (cons (car pair) (/ (cdr pair) n))) counts)))
+
+;;; Soccer: three teams of quality 0..3 and the outcomes of their matches
+
+(defun ch14-match-cpt ()
+  "P(outcome | X, Y): the better team wins more often, draws are 0.4."
+  (loop for x from 0 to 3
+	nconc (loop for y from 0 to 3
+		    collect (let* ((d (- x y))
+				   (pw (+ 3/10 (/ d 10)))
+				   (pl (- 3/10 (/ d 10))))
+			      (cons (list x y)
+				    (list (cons 'win pw) (cons 'draw (- 1 pw pl))
+					  (cons 'loss pl)))))))
+
+(defun ch14-soccer-net ()
+  (let ((prior '((0 . 1/4) (1 . 1/4) (2 . 1/4) (3 . 1/4)))
+	(cpt (ch14-match-cpt)))
+    (bayes-net `((a () ,prior (0 1 2 3))
+		 (b () ,prior (0 1 2 3))
+		 (c () ,prior (0 1 2 3))
+		 (ab (a b) ,cpt (win draw loss))
+		 (ac (a c) ,cpt (win draw loss))
+		 (bc (b c) ,cpt (win draw loss))))))
+
+(defun ch14-blanket-distribution (node event bn)
+  "The distribution of the variable of NODE (of any number of values) given
+  its Markov blanket, from the values in EVENT."
+  (let ((variable (bn-node-variable node))
+	(children (bn-children (bn-node-variable node) bn)))
+    (normalize-distribution
+     (mapcar #'(lambda (value)
+		 (let ((full (extend-event event variable value)))
+		   (cons value
+			 (* (bn-probability node value full)
+			    (reduce #'* (mapcar #'(lambda (child)
+						    (bn-probability
+						     child
+						     (event-value (bn-node-variable child) full)
+						     full))
+						children))))))
+	     (bn-node-values node)))))
+
+(defun ch14-gibbs-ask (query e bn n &optional (burn-in 0))
+  "Gibbs sampling for multivalued variables: cycle through the nonevidence
+  variables (each started at its first value), sample each given its
+  Markov blanket, and count the values of QUERY after BURN-IN steps."
+  (let* ((nonevidence (remove-if #'(lambda (node)
+				     (event-assigns? (bn-node-variable node) e))
+				 (bayes-net-nodes bn)))
+	 (state (append e (mapcar #'(lambda (node)
+				      (cons (bn-node-variable node)
+					    (first (bn-node-values node))))
+				  nonevidence)))
+	 (counts (mapcar #'(lambda (v) (cons v 0))
+			 (bn-node-values (bn-variable-node query bn)))))
+    (dotimes (k n)
+      (let ((node (nth (mod k (length nonevidence)) nonevidence)))
+	(setf state (extend-event state (bn-node-variable node)
+				  (sample-categorical
+				   (ch14-blanket-distribution node state bn))))
+	(when (>= k burn-in)
+	  (incf (cdr (assoc (event-value query state) counts))))))
+    (normalize-distribution counts)))
+
 (deftest exercises-ch14
   "Test the exercises of chapter 14"
 
@@ -408,4 +607,111 @@
    (approximately-equal
     * (ch14-p (enumeration-ask 'rain '((sprinkler . t) (wetgrass . t)) *sprinkler-net*))
     1e-5))
+
+  ;; 14-Probabilistic-Reasoning/ex_4
+  "ch14-ex04: reversing X -> Y keeps the joint distribution and does not"
+  "reduce the parameters"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1404)) t))
+  ((loop repeat 5
+	 always (let* ((bn (ch14-random-uvwxy-net))
+		       (reversed (ch14-reverse-arc bn 'x 'y)))
+		  (and (ch14-same-joint-p bn reversed 1e-9)
+		       (>= (ch14-parameters reversed) (ch14-parameters bn))
+		       (equal (bn-variables reversed) '(u v w y x))
+		       (member 'y (bn-node-parents (bn-variable-node 'x reversed)))
+		       (not (member 'x (bn-node-parents (bn-variable-node 'y reversed)))))))
+   t)
+
+  ;; 14-Probabilistic-Reasoning/ex_7
+  "ch14-ex07: the gene of the child in network (a), and the equilibrium"
+  "q = 1/2 of that map"
+  ((every #'(lambda (q)
+	      (= (ch14-p (enumeration-ask 'gc nil (ch14-handedness-net q 1/20)))
+		 (ch14-handedness-map q 1/20)))
+	  '(1/10 3/10 1/2 9/10))
+   t)
+  ((ch14-handedness-map 1/2 1/20) 1/2)
+  ((ch14-p (enumeration-ask 'gc nil (ch14-handedness-net 1/2 1/20))) 1/2)
+
+  ;; 14-Probabilistic-Reasoning/ex_11
+  "ch14-ex11: samples of a two-node linear Gaussian network have the"
+  "analytic covariance"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1411)) t))
+  ((setq ch14-gaussian-net
+	 ;; X1 ~ N(1, 2^2), X2 ~ N(X1/2 - 1, 1)
+	 (hybrid-bayes-net '((x1 :gaussian () () ((() . (() 1 2))))
+			     (x2 :gaussian () (x1) ((() . ((0.5d0) -1 1))))))))
+  ((setq ch14-samples
+	 (loop repeat 20000
+	       collect (let ((event nil))
+			 (dolist (node ch14-gaussian-net (reverse event))
+			   (push (cons (hybrid-bn-node-variable node)
+				       (hybrid-bn-sample node event))
+				 event))))))
+  ((let* ((xs (mapcar #'(lambda (e) (event-value 'x1 e)) ch14-samples))
+	  (ys (mapcar #'(lambda (e) (event-value 'x2 e)) ch14-samples))
+	  (mx (average xs)) (my (average ys))
+	  (cov (lambda (u mu v mv)
+		 (/ (reduce #'+ (mapcar #'(lambda (a b) (* (- a mu) (- b mv))) u v))
+		    (- (length u) 1)))))
+     ;; Var X1 = s1^2, Cov = a s1^2, Var X2 = a^2 s1^2 + s2^2
+     (list (funcall cov xs mx xs mx) (funcall cov xs mx ys my)
+	   (funcall cov ys my ys my)))
+   (and (approximately-equal (first *) 4 0.15)
+	(approximately-equal (second *) (* 0.5 4) 0.1)
+	(approximately-equal (third *) (+ (* 0.25 4) 1) 0.1)))
+  "The density of the linear Gaussian node is that of N(a x1 + b, s2^2)"
+  ((hybrid-bn-probability (second ch14-gaussian-net) 0.1d0 '((x1 . 0.7d0)))
+   (approximately-equal * (let ((z (- 0.1d0 (* 0.5d0 0.7d0) -1)))
+			    (/ (exp (/ (* z z) -2)) (sqrt (* 2 pi))))
+			1e-9))
+
+  ;; 14-Probabilistic-Reasoning/ex_13
+  "ch14-ex13: the nuclear alarm network gives the same P(T | a, not FA,"
+  "not FG) by enumeration, by elimination and written out"
+  ((setq ch14-nuclear (ch14-nuclear-net 19/20 2/5)))
+  ((ch14-p (enumeration-ask 'temp '((a . t) (fa . nil) (fg . nil)) ch14-nuclear))
+   (let ((high (* 1/10 (- 1 3/10) 19/20))
+	 (normal (* 9/10 (- 1 1/20) (- 1 19/20))))
+     (= * (/ high (+ high normal)))))
+  ((ch14-p (elimination-ask 'temp '((a . t) (fa . nil) (fg . nil)) ch14-nuclear))
+   (approximately-equal
+    * (ch14-p (enumeration-ask 'temp '((a . t) (fa . nil) (fg . nil)) ch14-nuclear))
+    1e-5))
+
+  ;; 14-Probabilistic-Reasoning/ex_20
+  "ch14-ex20: the CDF sampler and an alias-table sampler match the target"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1420)) t))
+  ((setq ch14-target '((a . 0.1d0) (b . 0.25d0) (c . 0.05d0) (d . 0.4d0) (e . 0.2d0))))
+  ((ch14-frequencies #'(lambda () (sample-categorical ch14-target))
+		     '(a b c d e) 40000)
+   (approximately-equal * ch14-target 0.015))
+  ((let ((table (ch14-alias-table ch14-target)))
+     (ch14-frequencies #'(lambda () (ch14-alias-sample table)) '(a b c d e) 40000))
+   (approximately-equal * ch14-target 0.015))
+  "Each column of the alias table keeps its mass: the probabilities add up"
+  ((let ((table (ch14-alias-table ch14-target)))
+     (mapcar #'(lambda (v)
+		 (/ (loop for (value p alias) across table
+			  sum (+ (if (eq value v) p 0)
+				 (if (eq alias v) (- 1 p) 0)))
+		    (length table)))
+	     '(a b c d e)))
+   (approximately-equal * (mapcar #'cdr ch14-target) 1e-9))
+
+  ;; 14-Probabilistic-Reasoning/ex_24
+  "ch14-ex24: the third match given A beats B and draws with C sums to one,"
+  "and multivalued Gibbs sampling approaches it"
+  ((setq ch14-soccer (ch14-soccer-net)))
+  ((setq ch14-third (enumeration-ask 'bc '((ab . win) (ac . draw)) ch14-soccer))
+   (= (reduce #'+ * :key #'cdr) 1))
+  ((> (probability-of 'loss ch14-third) (probability-of 'win ch14-third)) t)
+  "Each match CPT sums to one"
+  ((every #'(lambda (row) (= (reduce #'+ (cdr row) :key #'cdr) 1)) (ch14-match-cpt)) t)
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1424)) t))
+  ((ch14-gibbs-ask 'bc '((ab . win) (ac . draw)) ch14-soccer 20000 400)
+   (every #'(lambda (o) (approximately-equal (probability-of o *)
+					      (probability-of o ch14-third) 0.03))
+	  '(win draw loss)))
+
   )
