@@ -60,8 +60,9 @@
   (best-first-search problem #'node-f-cost))
 
 (defun uniform-cost-search (problem)
-  "Best-first search using the node's depth as its cost.  Discussion on [p 75]"
-  (best-first-search problem #'node-depth))
+  "Best-first search using the path cost g as the evaluation.  Discussion
+  on [p 75]"
+  (best-first-search problem #'node-g-cost))
 
 ;;;; Utility Function
 
