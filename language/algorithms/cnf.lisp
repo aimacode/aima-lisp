@@ -118,24 +118,19 @@
                        (let ((s (cnf-fresh-symbol
                                  (format nil "~{~A~^_~}" tail) names)))
                          (push (cons tail s) tails)
-                         (setf binary
-                               (cnf-accumulate
-                                binary
-                                (list s (first tail)
-                                      (if (null (cddr tail))
-                                          (second tail)
-                                          (tail-symbol (rest tail))))
-                                1))
+                         ;; compute the key first: TAIL-SYMBOL adds to BINARY
+                         (let ((key (list s (first tail)
+                                          (if (null (cddr tail))
+                                              (second tail)
+                                              (tail-symbol (rest tail))))))
+                           (setf binary (cnf-accumulate binary key 1)))
                          s))))
           (dolist (entry (reverse merged))
             (destructuring-bind ((lhs . rhs) . p) entry
-              (setf binary
-                    (cnf-accumulate binary
-                                    (if (null (cddr rhs))
-                                        (cons lhs rhs)
-                                        (list lhs (first rhs)
-                                              (tail-symbol (rest rhs))))
-                                    p)))))
+              (let ((key (if (null (cddr rhs))
+                             (cons lhs rhs)
+                             (list lhs (first rhs) (tail-symbol (rest rhs))))))
+                (setf binary (cnf-accumulate binary key p))))))
         ;; keep only what the start symbol reaches
         (let ((reachable (list start)) (frontier (list start)))
           (loop while frontier do
