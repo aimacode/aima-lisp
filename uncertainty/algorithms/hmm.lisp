@@ -102,7 +102,10 @@
   first one normalized, as in the forward message).  Ties go to the
   predecessor with the smallest index; only the transitions of nonzero
   probability are visited, so that a model with many states and few
-  moves from each runs in time linear in the number of transitions."
+  moves from each runs in time linear in the number of transitions.  With
+  no evidence the sequence is empty (Equation 14.11 runs over 1..t)."
+  (when (null ev)
+    (return-from hmm-viterbi (values nil nil)))
   (let* ((n (length (hmm-prior hmm)))
          (tt (make-array (list n n) :initial-contents (hmm-transition hmm)))
          ;; the predecessors i > 0 of each state j, with T[i][j] > 0
