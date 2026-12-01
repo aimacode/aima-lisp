@@ -430,6 +430,51 @@
                (when (zerop delta) (return (values U sweep))))
           finally (return (values U nil)))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch17-round (x digits)
+  (/ (round (* x (expt 10 digits))) (expt 10 digits)))
+
+(defun ch17-dist-matches-p (dist expected tolerance)
+  "Does the alist DIST hold the states of EXPECTED, with their values?"
+  (and (= (length dist) (length expected))
+       (every #'(lambda (pair)
+		  (approximately-equal (or (cdr (assoc (car pair) dist :test #'equal)) -1)
+				       (cdr pair) tolerance))
+	      expected)))
+
+(defparameter *ch17-pi-model*
+  '((1 (a ((2 . 4/5) (1 . 1/5))) (b ((3 . 1/10) (1 . 9/10))))
+    (2 (a ((1 . 4/5) (2 . 1/5))) (b ((3 . 1/10) (2 . 9/10)))))
+  "The two states of exercise 17.12 (state 3 is terminal, of reward 0).")
+
+(defun ch17-exact-policy-iteration (gamma policy)
+  "The steps (policy (U1 U2)) of policy iteration with exact evaluation,
+  from POLICY (actions of states 1 and 2), U = R + gamma P U, R = (-1, -2)."
+  (let ((steps nil))
+    (loop
+     (let* ((rows (loop for s in '(1 2)
+			for a in policy
+			collect (let ((entry (cdr (assoc a (rest (assoc s *ch17-pi-model*))))))
+				  (loop for s2 in '(1 2)
+					collect (- (if (= s s2) 1 0)
+						   (* gamma (or (cdr (assoc s2 (first entry))) 0)))))))
+	    (a11 (first (first rows))) (a12 (second (first rows)))
+	    (a21 (first (second rows))) (a22 (second (second rows)))
+	    (det (- (* a11 a22) (* a12 a21)))
+	    (u1 (/ (- (* -1 a22) (* -2 a12)) det))
+	    (u2 (/ (- (* a11 -2) (* a21 -1)) det))
+	    (u (list (cons 1 u1) (cons 2 u2) (cons 3 0))))
+       (push (list policy (list u1 u2)) steps)
+       (let ((new (loop for s in '(1 2)
+			collect (first (the-biggest
+					#'(lambda (entry)
+					    (loop for (s2 . p) in (second entry)
+						  sum (* p (cdr (assoc s2 u)))))
+					(rest (assoc s *ch17-pi-model*)))))))
+	 (when (equal new policy) (return (nreverse steps)))
+	 (setf policy new))))))
+
 (deftest exercises-ch17
   "Test the exercises of chapter 17"
 
@@ -439,10 +484,27 @@
           (ch17-matches-simulation-p '(up up right right right) 4000 0.03))
    t)
 
+  "As in the community answer (the book's coordinates, as here)"
+  ((ch17-dist-matches-p (ch17-propagate (list (cons '(1 1) 1)) '(up up right right right) *4x3-mdp*)
+			'(((1 1) . 0.02462) ((1 2) . 0.18054) ((1 3) . 0.02524) ((2 1) . 0.02824)
+			  ((2 3) . 0.06224) ((3 1) . 0.02627) ((3 2) . 0.04443) ((3 3) . 0.17994)
+			  ((4 1) . 0.08672) ((4 2) . 0.01400) ((4 3) . 0.32776))
+			1e-5)
+   t)
+
   ;; 17-Making-Complex-Decision/ex_2
   "ch17-ex02: Right, Right, Right, Up, Up from (1,1): prediction and simulation"
   ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 43))
           (ch17-matches-simulation-p '(right right right up up) 4000 0.03))
+   t)
+
+  "As in the community answer (in the answer's coordinates, the book's"
+  "minus one)"
+  ((ch17-dist-matches-p (ch17-propagate (list (cons '(1 1) 1)) '(right right right up up) *4x3-mdp*)
+			'(((1 1) . 0.00854) ((1 2) . 0.01076) ((1 3) . 0.0826) ((2 1) . 0.06883)
+			  ((2 3) . 0.0181) ((3 1) . 0.01547) ((3 2) . 0.0672) ((3 3) . 0.2113)
+			  ((4 1) . 0.01344) ((4 2) . 0.49856) ((4 3) . 0.0052))
+			1e-5)
    t)
 
   ;; 17-Making-Complex-Decision/ex_3
@@ -532,6 +594,13 @@
   ((list (ch17-101x3-choice (- ch17-switch 0.01d0))
          (ch17-101x3-choice (+ ch17-switch 0.01d0)))
    '(up down))
+  "As in the community answer: the switching gamma 0.98440, and gamma"
+  "U(Up) = -gamma U(Down) for gamma = 0.9, 0.98, 0.99"
+  ((ch17-round ch17-switch 5) 9844/10000)
+  ((mapcar #'(lambda (gamma) (list (ch17-discounted-sum (ch17-row-rewards 50 -1) gamma)
+				   (ch17-discounted-sum (ch17-row-rewards -50 1) gamma)))
+	   '(0.9d0 0.98d0 0.99d0))
+   (approximately-equal * '((36.900 -36.900) (7.348 -7.348) (-12.635 12.635)) 1e-3))
 
   ;; 17-Making-Complex-Decision/ex_12
   "ch17-ex12: policy iteration from b in both states agrees with value iteration"
@@ -542,6 +611,14 @@
                       :terminal-states '(3))))
   ((setq ch17-three-U (value-iteration ch17-three-states)))
   "Policy iteration starts from the values of the policy b, b:"
+  "As in the community answer: the steps of exact policy iteration, from"
+  "(b, b) with gamma = 1 and from (a, a) with gamma = 0.9"
+  ((mapcar #'(lambda (step) (list (first step) (mapcar #'(lambda (u) (ch17-round u 2)) (second step))))
+	   (ch17-exact-policy-iteration 1 '(b b)))
+   '(((b b) (-10 -20)) ((b a) (-10 -25/2))))
+  ((mapcar #'(lambda (step) (list (first step) (mapcar #'(lambda (u) (ch17-round u 2)) (second step))))
+	   (ch17-exact-policy-iteration 9/10 '(a a)))
+   '(((a a) (-1468/100 -1532/100)) ((b b) (-526/100 -1053/100)) ((b a) (-526/100 -706/100))))
   ((let* ((M (mdp-model ch17-three-states))
           (R (mdp-rewards ch17-three-states))
           (b-policy (make-hash-table :test #'equal)))
@@ -591,6 +668,13 @@
                  (ch17-nonterminal-states *4x3-mdp*)))
    t)
 
+  "As in the community answer: the utilities of the book"
+  ((let ((U (value-iteration *4x3-mdp*)))
+     (every #'(lambda (pair) (approximately-equal (gethash (car pair) U) (cdr pair) 1e-3))
+	    '(((1 1) . 0.705) ((1 2) . 0.762) ((1 3) . 0.812) ((2 1) . 0.655) ((2 3) . 0.868)
+	      ((3 1) . 0.611) ((3 2) . 0.660) ((3 3) . 0.918) ((4 1) . 0.388))))
+   t)
+
   ;; 17-Making-Complex-Decision/ex_15
   "ch17-ex15: the belief after Left and one wall, twice, in the 4x3 POMDP"
   ((setq ch17-b0 (mapcar #'(lambda (s) (if (ch17-terminal-p s *4x3-mdp*) 0 1/9))
@@ -601,6 +685,18 @@
   ((pomdp-update-belief *ch17-4x3-pomdp* ch17-b1 'left 1)
    (and (approximately-equal (reduce #'+ *) 1 1e-5)
         (approximately-equal * (ch17-bayes-filter ch17-b1 'left 1) 1e-5)))
+  "As in the community answer: the two beliefs, as exact fractions"
+  ((list (mapcar #'cons *ch17-4x3-states* ch17-b1)
+	 (mapcar #'cons *ch17-4x3-states* (pomdp-update-belief *ch17-4x3-pomdp* ch17-b1 'left 1)))
+   (and (ch17-dist-matches-p (first *)
+			     (mapcar #'cons '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1) (4 2) (4 3))
+				     (list 9/137 5/137 9/137 5/137 5/137 45/137 45/137 9/137 1/274 9/274 0))
+			     1e-5)
+	(ch17-dist-matches-p (second *)
+			     (mapcar #'cons '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1) (4 2) (4 3))
+				     (list 9/445 29/3115 9/445 37/623 41/3115 423/3115 1863/3115 243/3115
+					   1/12460 117/1780 0))
+			     1e-5)))
 
   ;; 17-Making-Complex-Decision/ex_17
   "ch17-ex17: the two-state POMDP with a sensor blind in state 1"
@@ -649,6 +745,13 @@
            (dominant-strategy (transpose coordination))))
    (and (first *) (null (second *)) (null (third *))))
 
+  "As in the community answer: in the prisoner's dilemma testify is"
+  "dominant for both players, and (testify, testify) is the only Nash"
+  "equilibrium"
+  ((let ((ali '((-5 0) (-10 -1))) (bo '((-5 -10) (0 -1))))
+     (list (dominant-strategy ali) (dominant-strategy (transpose bo)) (pure-nash-equilibria ali bo)))
+   '(0 0 ((0 0))))
+
   ;; 17-Making-Complex-Decision/ex_19
   "ch17-ex19: rock-paper-scissors-fire-water has value 0"
   ((ch17-antisymmetric-p *ch17-rpsfw*) t)
@@ -662,6 +765,10 @@
                                      (transpose *ch17-rpsfw*))
                              column (- value)))))
 
+  "As in the community answer: 1/9 for rock, paper and scissors, 1/3 for"
+  "fire and water"
+  ((nth-value 1 (solve-zero-sum-game *ch17-rpsfw*)) '(1/9 1/9 1/9 1/3 1/3))
+
   ;; 17-Making-Complex-Decision/ex_20
   "ch17-ex20: three-finger Morra has value 0"
   ((ch17-antisymmetric-p *ch17-morra*) t)
@@ -674,6 +781,15 @@
                                      (transpose *ch17-morra*))
                              column (- value)))))
 
+  "The game of the community answer, E winning the total when it is even"
+  "and O when it is odd: value 0, both players play [1/4: one; 1/2: two;"
+  "1/4: three]"
+  ((let ((payoff (loop for e from 1 to 3
+		       collect (loop for o from 1 to 3
+				     collect (if (evenp (+ e o)) (+ e o) (- (+ e o)))))))
+     (cons payoff (multiple-value-list (solve-zero-sum-game payoff))))
+   '(((2 -3 4) (-3 4 -5) (4 -5 6)) 0 (1/4 1/2 1/4) (1/4 1/2 1/4)))
+
   ;; 17-Making-Complex-Decision/ex_22
   "ch17-ex22: the politicians and the Fed: Nash equilibrium and iterated dominance"
   ((setq ch17-politicians '((1 4 6) (2 5 9) (3 7 8))
@@ -685,6 +801,18 @@
   ((iterated-dominance ch17-politicians ch17-fed)
    (equal * (list (mapcar #'first ch17-equilibria)
                   (mapcar #'second ch17-equilibria))))
+
+  "As in the community answer: (3, 3) is not Pareto optimal, the outcomes"
+  "better for both (Fed, politicians) are these; the Nash equilibrium and"
+  "the iterated dominance"
+  ((let ((fed '((7 9 6) (8 5 4) (3 2 1))) (pol '((1 4 6) (2 5 9) (3 7 8))))
+     (list (pure-nash-equilibria pol fed) (iterated-dominance pol fed)
+	   (loop for i below 3
+		 nconc (loop for j below 3
+			     when (and (> (payoff-entry fed i j) 3) (> (payoff-entry pol i j) 3))
+			       collect (list (payoff-entry fed i j) (payoff-entry pol i j))))))
+   (and (equal (first *) '((2 0))) (equal (second *) '((2) (0)))
+	(null (set-exclusive-or (third *) '((9 4) (5 5) (6 6) (4 9)) :test #'equal))))
 
   ;; 17-Making-Complex-Decision/ex_9
   "ch17-ex09: two-player value iteration on the line game: the minimax result"
@@ -701,4 +829,91 @@
                      ;; the greedy move at the start keeps that value
                      (= best-value value))))
           *))
+  "As in the community answer: the final U_A / U_B of the nonterminal"
+  "states (a b) for n = 4"
+  ((let ((U (ch17-line-value-iteration 4)))
+     (mapcar #'(lambda (ab) (list (gethash (append ab '(a)) U) (gethash (append ab '(b)) U)))
+	     '((1 4) (2 4) (3 4) (1 3) (2 3) (1 2) (3 2))))
+   '((1 -1) (1 1) (1 1) (-1 -1) (1 -1) (-1 -1) (1 -1)))
+
+  ;; 17-Making-Complex-Decision/ex_4
+  "ch17-ex4: as in the community answer, with the utility of the best"
+  "state of a sequence the agent is indifferent between the two sequences,"
+  "whose tails differ, and on states augmented with the maximum so far the"
+  "additive rewards m' - m add up to that maximum"
+  ((let ((r '((a . 5) (b . 1) (c . 3))))
+     (flet ((u-max (seq) (reduce #'max (mapcar #'(lambda (s) (cdr (assoc s r))) seq)))
+	    (telescoped (seq)
+	      (let* ((m (cdr (assoc (first seq) r))) (total m))
+		(dolist (s (rest seq) total)
+		  (let ((m2 (max m (cdr (assoc s r)))))
+		    (incf total (- m2 m))
+		    (setf m m2))))))
+       (let ((first-seq (cons 'a (make-list 10 :initial-element 'b)))
+	     (second-seq (cons 'a (make-list 10 :initial-element 'c))))
+	 (list (u-max first-seq) (u-max second-seq) (u-max (rest first-seq)) (u-max (rest second-seq))
+	       (every #'(lambda (seq) (= (telescoped seq) (u-max seq)))
+		      (list first-seq second-seq '(b c a b) '(c b b)))))))
+   '(5 5 1 3 t))
+
+  ;; 17-Making-Complex-Decision/ex_8
+  "ch17-ex8: as in the community answer, |max f - max g| <= max |f - g|,"
+  "so the Bellman update does not increase the max-norm distance (here the"
+  "discount is a move, with probability 1 - gamma, to a terminal state, so"
+  "the factor gamma of the answer shows as the weight of that move)"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1708))
+	  (loop repeat 100
+		always (let ((f (loop repeat 4 collect (- (random 10d0) 5)))
+			     (g (loop repeat 4 collect (- (random 10d0) 5))))
+			 (<= (abs (- (reduce #'max f) (reduce #'max g)))
+			     (+ (reduce #'max (mapcar #'(lambda (x y) (abs (- x y))) f g)) 1d-12)))))
+   t)
+  ((let* ((mdp (ch17-discounted-mdp *4x3-mdp* 0.9d0))
+	  (states (let ((l nil)) (maphash #'(lambda (s v) (declare (ignore v)) (push s l))
+					  (mdp-rewards mdp))
+		       l)))
+     (flet ((bellman (U)
+	      (let ((new (make-hash-table :test #'equal)))
+		(dolist (s states new)
+		  (setf (gethash s new)
+			(+ (gethash s (mdp-rewards mdp))
+			   (if (actions s (mdp-model mdp))
+			       (reduce #'max (mapcar #'(lambda (a) (q-value a s U (mdp-model mdp) nil))
+						     (actions s (mdp-model mdp))))
+			     0)))))))
+       (loop repeat 50
+	     always (let ((U (make-hash-table :test #'equal)) (V (make-hash-table :test #'equal)))
+		      (dolist (s states)
+			(setf (gethash s U) (- (random 6d0) 3) (gethash s V) (- (random 6d0) 3)))
+		      (let ((bu (bellman U)) (bv (bellman V)))
+			(<= (loop for s in states maximize (abs (- (gethash s bu) (gethash s bv))))
+			    (+ (loop for s in states maximize (abs (- (gethash s U) (gethash s V)))) 1d-9)))))))
+   t)
+
+  ;; 17-Making-Complex-Decision/ex_21
+  "ch17-ex21: as in the community answer, refusing is worth -1/(1 - X) and"
+  "testifying -5X/(1 - X): equal at X = 0.2, and -1.053 and -0.263 at X ="
+  "0.05"
+  ((flet ((refuse (x) (/ -1 (- 1 x))) (testify (x) (/ (* -5 x) (- 1 x))))
+     (list (refuse 1/5) (testify 1/5) (ch17-round (refuse 1/20) 3) (ch17-round (testify 1/20) 3)
+	   (ch17-bisect #'(lambda (x) (- (refuse x) (testify x))) 0.01d0 0.9d0)))
+   (and (equal (subseq * 0 4) '(-5/4 -5/4 -1053/1000 -263/1000))
+	(approximately-equal (fifth *) 0.2 1e-9)))
+
+  ;; 17-Making-Complex-Decision/ex_25
+  "ch17-ex25: as in the community answer, the expected points of the home"
+  "and the visiting team, their sum 2.198, and the region of the pact"
+  ((loop for p in '(0 1/10 1/5 3/10 39/100 1/2 7/10 78/100)
+	 always (loop for q in '(0 1/5 9/20 7/10 9/10)
+		      always (let ((home (+ (* 2 p) (* 22/100 (+ (* 2 q) (- 9/10 q) 1/10))))
+				   (visitor (+ (* 2 (- 78/100 p)) (* 22/100 (+ (* 2 (- 9/10 q)) q 1/10)))))
+			       (and (= home (+ (* 2 p) (* 22/100 (+ 1 q))))
+				    (= visitor (+ 156/100 (* -2 p) (* 22/100 (- 19/10 q))))
+				    (= (+ home visitor) 2198/1000)
+				    (eq (and (> (+ 1 q) home) (> (- 19/10 q) visitor))
+					(< (+ 39/1000 (* 39/100 q)) p (+ 39/100 (* 39/100 q))))))))
+   t)
+  ((list (ch17-round (+ 39/1000 (* 39/100 9/20)) 2) (ch17-round (* 39/100 145/100) 2))
+   '(21/100 57/100))
   )
+
