@@ -340,44 +340,68 @@
       (list (one-cnf-wumpus-state-belief state) (ch07-full-kb state)
 	    (there?)))))
 
-(defun ch07-one-cnf-trials (extra seeds)
-  "Run the agent on SEEDS seeded random worlds, for at most 200 steps each.
-  Return the number of times it walked into a square that its whole history
-  of percepts proved unsafe, whether its belief state was always entailed
-  by that history (sound), and whether it was always all of it (complete)."
-  (let ((unsafe-entries 0) (sound t) (complete t))
-    (dotimes (seed seeds)
-      #+sbcl (setf *random-state* (sb-ext:seed-random-state (+ 100 seed)))
-      (let* ((state (make-one-cnf-wumpus-state :extra-symbols extra))
-	     (env (make-wumpus-world-with-program
-		   (make-one-cnf-wumpus-agent-program state)))
-	     (deadly (mapcar #'object-loc
-			     (remove-if-not #'(lambda (o) (or (pit-p o)
-							      (wumpus-p o)))
-					    (grid-environment-objects env)))))
-	(loop repeat 200 until (termination? env)
-	      do (let ((known (ch07-full-kb state))
-		       (before (ch07-agent-square env)))
-		   (run-environment-step env)
-		   (let ((square (ch07-agent-square env)))
-		     (when (and (not (equal square before))
-				(or (wumpus-literal known "P" square)
-				    (wumpus-literal known "W" square)))
-		       (incf unsafe-entries))
-		     ;; in a deadly square the agent dies at its next action
-		     (unless (member square deadly :test #'equal)
-		       (let ((full (ch07-full-kb state))
-			     (belief (ch07-pw-literals
-				      (one-cnf-wumpus-state-belief state))))
-			 (unless (every #'(lambda (pair)
-					    (let ((other (assoc (car pair) full)))
-					      (and other
-						   (eq (cdr other) (cdr pair)))))
-					belief)
-			   (setf sound nil))
-			 (unless (ch07-same-literals? belief full)
-			   (setf complete nil)))))))))
+(defun ch07-run-world (state env)
+  "Run the agent of STATE in ENV for at most 200 steps.  Return the number
+  of times it walked into a square that its whole history of percepts
+  proved unsafe, whether its belief state was always entailed by that
+  history (sound), and whether it was always all of it (complete)."
+  (let ((unsafe-entries 0) (sound t) (complete t)
+	(body (agent-body (first (environment-agents env))))
+	(deadly (mapcar #'object-loc
+			(remove-if-not #'(lambda (o) (or (pit-p o) (wumpus-p o)))
+				       (grid-environment-objects env)))))
+    (loop repeat 200 until (termination? env)
+	  do (let ((known (ch07-full-kb state))
+		   (before (ch07-agent-square env)))
+	       (run-environment-step env)
+	       (let ((square (ch07-agent-square env)))
+		 (when (and (object-alive? body)
+			    (not (equal square before))
+			    (or (wumpus-literal known "P" square)
+				(wumpus-literal known "W" square)))
+		   (incf unsafe-entries))
+		 ;; in a deadly square the agent dies at its next action
+		 (when (and (object-alive? body)
+			    (not (member square deadly :test #'equal)))
+		   (let ((full (ch07-full-kb state))
+			 (belief (ch07-pw-literals
+				  (one-cnf-wumpus-state-belief state))))
+		     (unless (every #'(lambda (pair)
+					(let ((other (assoc (car pair) full)))
+					  (and other (eq (cdr other) (cdr pair)))))
+				    belief)
+		       (setf sound nil))
+		     (unless (ch07-same-literals? belief full)
+		       (setf complete nil)))))))
     (list unsafe-entries sound complete)))
+
+(defun ch07-one-cnf-trials (extra seeds)
+  "CH07-RUN-WORLD on SEEDS seeded random worlds: the total number of unsafe
+  entries, and whether the belief state was always sound and complete."
+  (let ((results
+	 (loop for seed from 0 below seeds
+	       collect (progn
+			 #+sbcl (setf *random-state*
+				      (sb-ext:seed-random-state (+ 100 seed)))
+			 (let ((state (make-one-cnf-wumpus-state
+				       :extra-symbols extra)))
+			   (ch07-run-world
+			    state (make-wumpus-world-with-program
+				   (make-one-cnf-wumpus-agent-program state))))))))
+    (list (reduce #'+ results :key #'first)
+	  (every #'second results)
+	  (every #'third results))))
+
+(defun ch07-trap-world (extra)
+  "CH07-RUN-WORLD in a fixed world with one pit in [3,2] and the wumpus and
+  the gold in [4,2], where the percepts prove the pit before the agent
+  without the extra symbols, which has lost the disjunction, walks into it."
+  (let ((state (make-one-cnf-wumpus-state :extra-symbols extra)))
+    (ch07-run-world state
+		    (make-wumpus-world-with-program
+		     (make-one-cnf-wumpus-agent-program state)
+		     :bspec '((at edge wall) (at (3 2) pit) (at (4 2) wumpus)
+			      (at (4 2) gold))))))
 
 (deftest exercises-ch07
   "Test the exercises of chapter 7"
@@ -678,11 +702,13 @@
 	(wumpus-literal (first *) "P" '(3 1))
 	(wumpus-literal (first *) "B" '(2 1))))
   "On seeded worlds the 1-CNF belief state is sound, and with B and S it is"
-  "complete; only the agent without them walks into squares the percepts"
-  "prove unsafe."
-  ((setq ch07-trials (ch07-one-cnf-trials nil 60)) (second *))
-  ((setq ch07-trials-extra (ch07-one-cnf-trials t 60))
-   (and (second *) (third *)))
-  ((first ch07-trials-extra) 0)
-  ((first ch07-trials) (> * 0))
+  "complete, and the agent never walks into a square the percepts prove"
+  "unsafe."
+  ((ch07-one-cnf-trials nil 60) (second *))
+  ((ch07-one-cnf-trials t 60) (and (first *) (zerop (first *))
+				   (second *) (third *)))
+  "In a fixed world the agent without B and S walks into the pit that its"
+  "percepts prove; with them it never does."
+  ((ch07-trap-world nil) (and (> (first *) 0) (second *)))
+  ((ch07-trap-world t) (and (zerop (first *)) (second *) (third *)))
   )
