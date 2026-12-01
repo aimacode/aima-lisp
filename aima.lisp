@@ -207,7 +207,7 @@
     "pomdp" "probability" "read-bif" "hybrid-bayes-nets" "dbn"
     "decision-networks")
    ("agents" / "decision-agents")
-   ("domains" / "bayes-nets" "umbrella")))
+   ("domains" / "bayes-nets" "umbrella" "vacuum-maze")))
 
 (def-aima-system learning (uncertainty)
   "Code from Part VI: Learning"
