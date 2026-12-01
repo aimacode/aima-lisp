@@ -17,9 +17,11 @@
   string in the format of PARSE-NEIGHBORS (see search/domains/map-coloring.lisp)."
   (when (stringp neighbors)
     (setf neighbors (parse-neighbors neighbors)))
-  (let ((clauses nil))
+  (let ((clauses nil)
+	(done nil))			; regions whose neighbor clauses are in
     (dolist (entry neighbors)
       (let ((region (car entry)))
+	(push region done)
 	;; at least one color
 	(push (disjunction (mapcar #'(lambda (c) (map-coloring-symbol region c))
 				   colors))
@@ -30,12 +32,13 @@
 		(push `(or (not ,(map-coloring-symbol region c1))
 			   (not ,(map-coloring-symbol region c2)))
 		      clauses)))
-	;; neighbors differ
+	;; neighbors differ, once for each pair of neighbors
 	(dolist (other (cdr entry))
-	  (dolist (c colors)
-	    (push `(or (not ,(map-coloring-symbol region c))
-		       (not ,(map-coloring-symbol other c)))
-		  clauses)))))
+	  (unless (member other done)
+	    (dolist (c colors)
+	      (push `(or (not ,(map-coloring-symbol region c))
+			 (not ,(map-coloring-symbol other c)))
+		    clauses))))))
     (conjunction (nreverse clauses))))
 
 (defun map-coloring-sat-solution (model colors neighbors)
