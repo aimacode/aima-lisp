@@ -217,6 +217,80 @@
   "The state where hill climbing stops."
   (node-state (nth-value 1 (hill-climbing-search problem))))
 
+;;;; Helpers for the values of the community answers
+
+(defparameter *ch25-sensor* '(4/5 2/5 1/10 1/10)
+  "P(z | x_i) of the four states of the community answer of exercise 25.1.")
+
+(defun ch25-compositions (n k)
+  "The lists of K nonnegative integers adding up to N."
+  (if (= k 1)
+      (list (list n))
+    (loop for first from 0 to n
+	  nconc (mapcar #'(lambda (rest) (cons first rest)) (ch25-compositions (- n first) (- k 1))))))
+
+(defun ch25-resampled-distribution (n)
+  "The exact distribution of one particle resampled from N particles drawn
+  uniformly among the four states and weighted by P(z | x), summing over
+  the counts of the particles in each state."
+  (let ((dist (make-list 4 :initial-element 0)))
+    (dolist (counts (ch25-compositions n 4) dist)
+      (let ((ways (/ (ch25-multinomial n counts) (expt 4 n)))
+	    (total (loop for c in counts for s in *ch25-sensor* sum (* c s))))
+	(setf dist (loop for d in dist for c in counts for s in *ch25-sensor*
+			 collect (+ d (* ways (/ (* c s) total)))))))))
+
+(defun ch25-multinomial (n counts)
+  "The multinomial coefficient n! / (c_1! ... c_k!)."
+  (let ((result 1) (m 0))
+    (dolist (c counts result)
+      (loop for i from 1 to c
+	    do (incf m)
+	       (setf result (/ (* result m) i))))))
+
+(defun ch25-greedy-walk (problem limit)
+  "The steps of the memoryless controller that moves to a free neighbour
+  closer to the goal, else to the first free one, or nil within LIMIT."
+  (let ((state (problem-initial-state problem)) (goal (problem-goal problem)))
+    (flet ((distance (cell) (+ (abs (- (first cell) (first goal))) (abs (- (second cell) (second goal))))))
+      (loop for steps from 0 below limit
+	    do (when (equal state goal) (return steps))
+	       (let* ((next (mapcar #'cdr (successors problem state)))
+		      (closer (remove-if-not #'(lambda (n) (< (distance n) (distance state))) next)))
+		 (setf state (first (or closer next))))
+	    finally (return nil)))))
+
+(defun ch25-free-space-steps (problem)
+  "The steps of the deliberate controller: plan by breadth-first search with
+  the cells not yet sensed as occupied taken as free, take one step, sense,
+  replan."
+  (let* ((grid (ch25-maze-problem-grid problem))
+	 (rows (array-dimension grid 0)) (cols (array-dimension grid 1))
+	 (goal (problem-goal problem))
+	 (state (problem-initial-state problem))
+	 (occupied nil) (steps 0))
+    (flet ((neighbours (cell)
+	     (loop for (dr dc) in '((1 0) (-1 0) (0 1) (0 -1))
+		   for n = (list (+ (first cell) dr) (+ (second cell) dc))
+		   when (and (< -1 (first n) rows) (< -1 (second n) cols)) collect n)))
+      (loop until (equal state goal)
+	    do (dolist (n (neighbours state))
+		 (when (aref grid (first n) (second n)) (pushnew n occupied :test #'equal)))
+	       (let ((parent (list (cons state nil))) (frontier (list state)))
+		 (loop while frontier
+		       do (let ((cell (pop frontier)))
+			    (dolist (n (neighbours cell))
+			      (unless (or (member n occupied :test #'equal) (assoc n parent :test #'equal))
+				(push (cons n cell) parent)
+				(setf frontier (append frontier (list n)))))))
+		 (unless (assoc goal parent :test #'equal) (return-from ch25-free-space-steps nil))
+		 (let ((cell goal))
+		   (loop until (equal (cdr (assoc cell parent :test #'equal)) state)
+			 do (setf cell (cdr (assoc cell parent :test #'equal))))
+		   (setf state cell)
+		   (incf steps))))
+      steps)))
+
 (deftest exercises-ch25
   "Test the exercises of chapter 25"
 
@@ -234,6 +308,21 @@
 			     (ch25-resampled-a-probability n)))
 		     0.03)))
    t)
+
+  "As in the community answer, with the four states of likelihoods 0.8,"
+  "0.4, 0.1, 0.1: Q_N and KL(Q_N, P), KL(P, Q_N) for N = 2, 5, 10"
+  ((let ((posterior (mapcar #'(lambda (s) (/ s 7/5)) *ch25-sensor*)))
+     (mapcar #'(lambda (n)
+		 (let ((q (ch25-resampled-distribution n)))
+		   (list (mapcar #'(lambda (x) (/ (round (* 10000 x)) 10000)) q)
+			 (/ (round (* 10000 (loop for a in q for b in posterior sum (* a (log (float (/ a b) 1d0))))))
+			    10000)
+			 (/ (round (* 10000 (loop for a in q for b in posterior sum (* b (log (float (/ b a) 1d0))))))
+			    10000))))
+	     '(2 5 10)))
+   '(((3681/10000 3042/10000 1639/10000 1639/10000) 1293/10000 1149/10000)
+     ((4886/10000 3115/10000 1000/10000 1000/10000) 176/10000 168/10000)
+     ((5328/10000 3006/10000 833/10000 833/10000) 36/10000 35/10000)))
 
   ;; 25-Robotics/ex_2
   "ch25-ex02: Monte Carlo localization concentrates the particles at the pose"
@@ -268,6 +357,15 @@
 				'(-1/2 -7))))))
    t)
 
+  "As in the community answer: B stops just above A, at (-1/2, 5/2) of"
+  "potential 94.25, from the start of potential 196.04"
+  ((progn (ch25-seed 0)
+	  (let ((stuck (ch25-climb *ch25-sliding*)))
+	    (list stuck (h-cost *ch25-sliding* stuck)
+		  (h-cost *ch25-sliding* '(-1/2 7)))))
+   (and (equal (first *) '(-1/2 5/2)) (approximately-equal (second *) 94.25 1e-6)
+	(approximately-equal (third *) 196.04 0.005)))
+
   ;; 25-Robotics/ex_7
   "ch25-ex07: the wavefront Voronoi cells are exactly the free cells"
   "equidistant from their two nearest obstacles"
@@ -295,4 +393,57 @@
 	      (destructuring-bind (state goal steps bound) run
 		(and (equal state goal) (<= steps bound))))
 	  *))
+  "As in the community answer, in the cup: the greedy controller goes back"
+  "and forth forever, while the deliberate one plans on the free space and"
+  "takes 10 steps"
+  ((let ((grid (make-array '(5 5) :initial-element nil)))
+     (dolist (cell '((1 1) (2 1) (2 2) (2 3) (1 3))) (setf (aref grid (first cell) (second cell)) t))
+     (let ((problem (make-ch25-maze-problem :initial-state '(0 2) :goal '(4 2) :grid grid)))
+       (list (ch25-greedy-walk problem 1000) (ch25-free-space-steps problem))))
+   '(nil 10))
+
+  ;; 25-Robotics/ex_5
+  "ch25-ex5: as in the community answer, the arm with a base of 60 cm and"
+  "two links of 40 cm reaches each point of its range with the elbow up and"
+  "with the elbow down, a point at the full reach rho = 80 in one way only,"
+  "and none beyond it"
+  ((flet ((forward (s e) (list (+ (* 40 (cos s)) (* 40 (cos (+ s e))))
+			       (+ 60 (* 40 (sin s)) (* 40 (sin (+ s e))))))
+	  (inverse (x z)
+	    (let ((rho (sqrt (+ (* x x) (square (- z 60))))) (gamma (atan (- z 60) x)))
+	      (if (> rho 80)
+		  nil
+		(let ((e (* 2 (acos (min 1d0 (/ rho 80))))))
+		  (remove-duplicates (list (list (- gamma (/ e 2)) e) (list (+ gamma (/ e 2)) (- e)))
+				     :test #'(lambda (a b) (approximately-equal a b 1d-9))))))))
+     (list (progn (ch25-seed 5)
+		  (loop repeat 200
+			always (let* ((s (- (random (* 2 pi)) pi)) (e (- (random 6d0) 3))
+				      (point (forward s e)) (solutions (apply #'inverse point)))
+				 (and (= (length solutions) 2)
+				      (every #'(lambda (se) (approximately-equal (apply #'forward se) point 1d-6))
+					     solutions)))))
+	   (length (inverse (* 80 (cos 0.3d0)) (+ 60 (* 80 (sin 0.3d0)))))
+	   (inverse 81 60)))
+   '(t 1 nil))
+
+  ;; 25-Robotics/ex_9
+  "ch25-ex9: as in the community answer, the final position after the"
+  "rotations of 60 and 85 degrees, the ranges of x, y and of the final"
+  "orientation with errors of 10 degrees, and the y of the corners"
+  ((flet ((final (p1 p2) (let ((r1 (* pi (/ p1 180))) (r2 (* pi (/ p2 180))))
+			   (list (+ (cos r1) (* 2 (cos r2))) (+ (sin r1) (* 2 (sin r2)))))))
+     (let ((states (loop for a from -100 to 100
+			 nconc (loop for b from -100 to 100
+				     collect (cons (+ 85 (/ a 10) (/ b 10))
+						   (final (+ 60 (/ a 10)) (+ 85 (/ a 10) (/ b 10))))))))
+       (list (mapcar #'(lambda (v) (/ (round (* 1000 v)) 1000)) (final 60 85))
+	     (mapcar #'(lambda (v) (/ (round (* 1000 v)) 1000))
+		     (list (loop for s in states minimize (second s)) (loop for s in states maximize (second s))
+			   (loop for s in states minimize (third s)) (loop for s in states maximize (third s))))
+	     (list (loop for s in states minimize (first s)) (loop for s in states maximize (first s)))
+	     (mapcar #'(lambda (c) (/ (round (* 1000 (second (apply #'final c)))) 1000))
+		     '((50 65) (50 85) (70 85) (70 105))))))
+   '((674/1000 2858/1000) (-176/1000 1488/1000 2579/1000 2940/1000) (65 105)
+     (2579/1000 2758/1000 2932/1000 2872/1000)))
   )
