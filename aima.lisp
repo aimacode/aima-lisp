@@ -289,6 +289,10 @@
   "Tests of the exercises of chapter 11"
   ("planning" / "test-exercises-ch11"))
 
+(def-aima-system exercises-ch12 (logic)
+  "Tests of the exercises of chapter 12"
+  ("logic" / "test-exercises-ch12"))
+
 (def-aima-system exercises-ch13 (uncertainty learning)
   "Tests of the exercises of chapter 13"
   ("uncertainty" / "test-exercises-ch13"))
@@ -341,7 +345,7 @@
   "Tests of the exercises of the book, one system per chapter"
   exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
   exercises-ch06 exercises-ch07 exercises-ch08 exercises-ch09
-  exercises-ch10 exercises-ch11 exercises-ch13 exercises-ch14
+  exercises-ch10 exercises-ch11 exercises-ch12 exercises-ch13 exercises-ch14
   exercises-ch15 exercises-ch16 exercises-ch17 exercises-ch18
   exercises-ch19 exercises-ch20 exercises-ch21 exercises-ch22
   exercises-ch23 exercises-ch25)

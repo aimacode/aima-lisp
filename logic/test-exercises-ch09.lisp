@@ -169,6 +169,39 @@
     (or (eq b +fail+)
 	(equal (subst-bindings b (first pair)) (subst-bindings b (second pair))))))
 
+;;;; The subsumption lattice of a literal (exercise 9.6)
+
+(defvar *ch09-fresh* 0)
+
+(defun ch09-fresh-variable ()
+  (intern (format nil "$V~D" (incf *ch09-fresh*))))
+
+(defun ch09-generalizations (term)
+  "Every term obtained from TERM by replacing some subterms with new
+  variables (TERM itself included)."
+  (cons (ch09-fresh-variable)
+	(if (consp term)
+	    (mapcar #'(lambda (args) (cons (first term) args))
+		    (ch09-cross (mapcar #'ch09-generalizations (rest term))))
+	  (list term))))
+
+(defun ch09-cross (lists)
+  "The cartesian product of LISTS, as a list of lists."
+  (if (null lists)
+      (list nil)
+    (loop for x in (first lists)
+	  nconc (mapcar #'(lambda (rest) (cons x rest))
+			(ch09-cross (rest lists))))))
+
+(defun ch09-lattice (literal)
+  "The nodes of the subsumption lattice of LITERAL."
+  (mapcar #'(lambda (args) (cons (first literal) args))
+	  (ch09-cross (mapcar #'ch09-generalizations (rest literal)))))
+
+(defun ch09-subsumes-p (a b)
+  "Does literal A subsume literal B?"
+  (fol-subsumes? (list a) (list b)))
+
 (deftest exercises-ch09
   "Test the exercises of chapter 9"
 
@@ -367,4 +400,27 @@
   ((ch09-refutes '((forall ($x) (exists ($y) (Geq $x $y))))
 		 '(not (exists ($y) (forall ($x) (Geq $x $y)))))
    nil)
+
+  ;; 9-Inference-In-First-Order-Logic/ex_6
+  "ch09-ex06: the subsumption lattice of Employs(Mother(John), Father(Richard))"
+  ((setq ch09-base '(Employs (Mother John) (Father Richard))
+	 ch09-lattice (ch09-lattice ch09-base)))
+  ((length ch09-lattice) 9)
+  ((every #'(lambda (node) (and (unify node ch09-base)
+				(ch09-subsumes-p node ch09-base)))
+	  ch09-lattice)
+   t)
+  ((loop for parent in ch09-lattice
+	 always (loop for child in ch09-lattice
+		      always (or (eq parent child)
+				 (not (ch09-subsumes-p parent child))
+				 (ch09-subsumes-p child parent)
+				 (unify parent child))))
+   t)
+  "The top of the lattice subsumes every node and has only variables:"
+  ((remove-if-not #'(lambda (n) (every #'(lambda (m) (ch09-subsumes-p n m))
+				      ch09-lattice))
+		  ch09-lattice)
+   (and (= (length *) 1)
+	(every #'variable? (rest (first *)))))
   )
