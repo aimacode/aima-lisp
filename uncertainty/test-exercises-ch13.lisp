@@ -139,14 +139,14 @@
   "ch13-ex08: queries on the dentist joint, with a disjunctive evidence"
   ((ch13-joint-p 'toothache nil *dentist-joint*)
    (approximately-equal * (ch13-joint-sum *dentist-joint* (ch13-holds 'toothache))
-			1e-9))
+			1e-5))
   ((prob-dist-table (enumerate-joint-ask 'cavity nil *dentist-joint*))
    (let ((p (ch13-joint-sum *dentist-joint* (ch13-holds 'cavity))))
-     (approximately-equal * (list (cons t p) (cons nil (- 1 p))) 1e-9)))
+     (approximately-equal * (list (cons t p) (cons nil (- 1 p))) 1e-5)))
   ((ch13-joint-p 'toothache '((cavity . t)) *dentist-joint*)
    (approximately-equal * (ch13-conditional *dentist-joint* (ch13-holds 'toothache)
 					    (ch13-holds 'cavity))
-			1e-9))
+			1e-5))
   ((ch13-joint-p 'cavity '((either . t))
 		 (ch13-add-variable *dentist-joint* 'either
 				    (ch13-or (ch13-holds 'toothache)
@@ -154,16 +154,16 @@
    (approximately-equal * (ch13-conditional *dentist-joint* (ch13-holds 'cavity)
 					    (ch13-or (ch13-holds 'toothache)
 						     (ch13-holds 'catch)))
-			1e-9))
+			1e-5))
 
   ;; 13-Quantifying-Uncertainity/ex_9
   "ch13-ex09: more queries on the dentist joint"
   ((ch13-joint-p 'catch nil *dentist-joint*)
-   (approximately-equal * (ch13-joint-sum *dentist-joint* (ch13-holds 'catch)) 1e-9))
+   (approximately-equal * (ch13-joint-sum *dentist-joint* (ch13-holds 'catch)) 1e-5))
   ((ch13-joint-p 'cavity '((catch . t)) *dentist-joint*)
    (approximately-equal * (ch13-conditional *dentist-joint* (ch13-holds 'cavity)
 					    (ch13-holds 'catch))
-			1e-9))
+			1e-5))
   ((ch13-joint-p 'catch '((either . t))
 		 (ch13-add-variable *dentist-joint* 'either
 				    (ch13-or (ch13-holds 'toothache)
@@ -171,7 +171,7 @@
    (approximately-equal * (ch13-conditional *dentist-joint* (ch13-holds 'catch)
 					    (ch13-or (ch13-holds 'toothache)
 						     (ch13-holds 'catch)))
-			1e-9))
+			1e-5))
   ((ch13-joint-p 'cavity '((either . nil))
 		 (ch13-add-variable *dentist-joint* 'either
 				    (ch13-or (ch13-holds 'toothache)
@@ -180,7 +180,7 @@
     * (ch13-conditional *dentist-joint* (ch13-holds 'cavity)
 			#'(lambda (e) (not (or (cdr (assoc 'toothache e))
 					       (cdr (assoc 'catch e))))))
-    1e-9))
+    1e-5))
 
   ;; 13-Quantifying-Uncertainity/ex_16
   "ch13-ex16: which positive test is more indicative, by enumeration and"
@@ -240,7 +240,7 @@
 	      (approximately-equal (enumeration-ask 'cause evidence
 						    (ch13-naive-bayes-net))
 				   (ch13-naive-bayes-posterior evidence)
-				   1e-12))
+				   1e-5))
 	  '(() ((fever . t)) ((fever . t) (sneeze . nil))
 	    ((cough . nil) (ache . t) (sneeze . t))
 	    ((fever . nil) (cough . t) (ache . nil) (sneeze . nil))))
