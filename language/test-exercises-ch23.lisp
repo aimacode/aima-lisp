@@ -353,6 +353,52 @@
 	for (nil end) in spans
 	collect (- start previous-end 1)))
 
+;;; The grammar E0 of aima-python (Figure 22.4 and its lexicon), and the
+;;; nonempty cells of the CYK chart of a grammar in Chomsky Normal Form
+
+(defun ch23-python-e0 ()
+  (ch23-grammar
+   '((Noun -> stench breeze glitter nothing wumpus pit pits gold east)
+     (Verb -> is see smell shoot fell stinks go grab carry kill turn feel)
+     (Adjective -> right left east south back smelly)
+     (Adverb -> here there nearby ahead right left east south back)
+     (Pronoun -> me you I it) (Name -> John Mary Boston Aristotle) (Article -> the a an)
+     (Preposition -> to in on near) (Conjunction -> and or but) (Digit -> 0 1 2 3 4 5 6 7 8 9)
+     (That -> that))
+   '((S -> NP VP) (S -> S Conjunction S) (NP -> Pronoun) (NP -> Name) (NP -> Noun)
+     (NP -> Article Noun) (NP -> Digit Digit) (NP -> NP PP) (NP -> NP RelClause) (VP -> Verb)
+     (VP -> VP NP) (VP -> VP Adjective) (VP -> VP PP) (VP -> VP Adverb) (PP -> Preposition NP)
+     (RelClause -> That VP))))
+
+(defun ch23-cnf-rhs (grammar lhs)
+  "The right-hand sides of the rules of LHS, as a sorted list."
+  (sort (mapcar #'rule-rhs (remove-if-not #'(lambda (r) (eq (rule-lhs r) lhs)) (grammar-rules grammar)))
+	#'string< :key #'prin1-to-string))
+
+(defun ch23-cnf-words (grammar category)
+  (remove-duplicates (loop for l in (grammar-lexicon grammar)
+			   when (eq (rule-lhs l) category) append (rule-rhs l))))
+
+(defun ch23-cyk-cells (words grammar)
+  "An alist from (start length) to the categories that derive the words of
+  that span, for a grammar in Chomsky Normal Form."
+  (let* ((n (length words)) (cells (make-hash-table :test #'equal)))
+    (loop for w in words for i from 0
+	  do (setf (gethash (list i 1) cells)
+		   (remove-duplicates (loop for l in (grammar-lexicon grammar)
+					    when (member w (rule-rhs l)) collect (rule-lhs l)))))
+    (loop for len from 2 to n
+	  do (loop for start from 0 to (- n len)
+		   do (let ((found nil))
+			(loop for k from 1 below len
+			      do (dolist (r (grammar-rules grammar))
+				   (destructuring-bind (y z) (rule-rhs r)
+				     (when (and (member y (gethash (list start k) cells))
+						(member z (gethash (list (+ start k) (- len k)) cells)))
+				       (pushnew (rule-lhs r) found)))))
+			(setf (gethash (list start len) cells) found))))
+    cells))
+
 (deftest exercises-ch23
   "Test the exercises of chapter 23"
 
@@ -424,6 +470,17 @@
 
   "As in the community answer: two trees"
   ((ch23-count-parses ch23-sally *ch23-sally-lexicon* *ch23-sally-rules*) 2)
+  "and 22 entries of CYK on the CNF of the grammar, in these cells (start,"
+  "length)"
+  ((let ((cells (ch23-cyk-cells ch23-sally (cnf-grammar (ch23-grammar *ch23-sally-lexicon* *ch23-sally-rules*)))))
+     (flet ((cell (start len) (sort (copy-list (gethash (list start len) cells)) #'string< :key #'symbol-name)))
+       (list (loop for v being the hash-values of cells sum (length v))
+	     (cell 0 1) (cell 2 1) (list (cell 1 1) (cell 3 1) (cell 5 1))
+	     (list (cell 0 2) (cell 0 4) (cell 0 6)) (list (cell 2 2) (cell 2 4))
+	     (list (cell 1 3) (cell 3 3) (cell 1 5)) (length (cell 4 2))
+	     (loop for (start len) in '((0 3) (0 5) (1 2) (1 4) (2 3) (3 2)) append (cell start len)))))
+   '(22 (NP) (Prep) ((NP VP) (NP VP) (NP VP)) ((S) (S) (S)) ((PP) (PP))
+     ((NP VP) (NP VP) (NP VP)) 2 nil))
 
   ;; 23-Natural-Language-For-Communication/ex_12
   "ch23-ex12: subject-verb agreement by augmentation"
@@ -664,6 +721,19 @@
                                    (ch23-cyk-accepts-p s ch23-cnf-pcfg)))
                           sentences)))
           *))
+
+  "As in the community answer, on the E0 of aima-python: 15 binary rules,"
+  "the rules of S and S', of Conjunction_S' and of NP, 17 words for NP and"
+  "12 for VP, and no Pronoun, Name or Verb left"
+  ((let ((cnf (cnf-grammar (ch23-python-e0))))
+     (list (length (grammar-rules cnf))
+	   (ch23-cnf-rhs cnf 'S) (ch23-cnf-rhs cnf (intern "S'")) (ch23-cnf-rhs cnf (intern "CONJUNCTION_S'"))
+	   (ch23-cnf-rhs cnf 'NP)
+	   (length (ch23-cnf-words cnf 'NP)) (length (ch23-cnf-words cnf 'VP))
+	   (intersection '(Pronoun Name Verb) (mapcar #'rule-lhs (grammar-lexicon cnf)))))
+   (let ((s1 (intern "S'")) (cs1 (intern "CONJUNCTION_S'")))
+     (equal * `(15 ((NP VP) (,s1 ,cs1)) ((NP VP) (,s1 ,cs1)) ((Conjunction ,s1))
+		((Article Noun) (Digit Digit) (NP PP) (NP RelClause)) 17 12 nil))))
 
   ;; 23-Natural-Language-For-Communication/ex_21
   "ch23-ex21: Viterbi on the phone HMM for [m] finds a path of maximal"
