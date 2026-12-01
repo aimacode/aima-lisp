@@ -361,6 +361,53 @@
          (= (first learned) 0)
          (< (reduce #'+ learned) (reduce #'+ untrained)))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch21-answer-vacuum-plans ()
+  "The vacuum world of the community answer of exercise 21.6: reward 1 in
+  the clean states (terminal), -0.1 per dirty square - 0.05 elsewhere,
+  gamma = 0.9, deterministic moves.  Return an alist (start utility plan)."
+  (let ((u (make-hash-table :test #'equal)))
+    (flet ((reward (s) (if (ch21-vacuum-terminal-p s) 1 (- (* -1/10 (+ (second s) (third s))) 1/20)))
+	   (best (s) (the-biggest #'(lambda (a) (gethash (ch21-vacuum-step s a) u)) '(suck left right))))
+      (dolist (s *ch21-vacuum-states*) (setf (gethash s u) 0))
+      (loop repeat 50
+	    do (dolist (s *ch21-vacuum-states*)
+		 (setf (gethash s u)
+		       (if (ch21-vacuum-terminal-p s)
+			   (reward s)
+			 (+ (reward s) (* 9/10 (loop for a in '(left right suck)
+						     maximize (gethash (ch21-vacuum-step s a) u))))))))
+      (loop for s in *ch21-vacuum-states*
+	    unless (ch21-vacuum-terminal-p s)
+	      collect (list s (gethash s u)
+			    (let ((x s))
+			      (loop until (ch21-vacuum-terminal-p x)
+				    collect (let ((a (best x))) (setf x (ch21-vacuum-step x a)) a))))))))
+
+(defun ch21-plane (goal &optional bad blocked)
+  "The least-squares plane (1 x y) of the utilities of the deterministic
+  10x10 world with the +1 at GOAL, the -1 at BAD and the BLOCKED squares,
+  and its sum of squared residuals; with deterministic moves and gamma = 1,
+  U is 1 - 0.04 per step of the shortest path to GOAL."
+  (let ((dist (make-hash-table :test #'equal)) (frontier (list goal)))
+    (setf (gethash goal dist) 0)
+    (loop while frontier
+	  do (let ((next nil))
+	       (dolist (s frontier)
+		 (dolist (d '(up down left right))
+		   (let ((n (ch21-grid-move s d)))
+		     (unless (or (gethash n dist) (member n blocked :test #'equal) (equal n bad))
+		       (setf (gethash n dist) (+ 1 (gethash s dist)))
+		       (push n next)))))
+	       (setf frontier next)))
+    (let* ((states (remove-if #'(lambda (s) (member s blocked :test #'equal)) (ch21-grid-states)))
+	   (ys (mapcar #'(lambda (s) (if (equal s bad) -1 (- 1 (* 1/25 (gethash s dist))))) states))
+	   (rows (mapcar #'(lambda (s) (cons 1 s)) states))
+	   (theta (ch20-normal-equations rows ys)))
+      (list theta (loop for r in rows for y in ys
+			sum (square (- y (loop for w in theta for x in r sum (* w x)))))))))
+
 (deftest exercises-ch21
   "Test the exercises of chapter 21"
 
@@ -415,6 +462,16 @@
 	  ch21-starts)
    t)
 
+  "As in the community answer, in the model of the answer (-0.1 per dirty"
+  "square - 0.05, gamma = 0.9): the optimal plans, and the utilities 0.2225,"
+  "0.75 and 0.525 that max_a Q(s, a) learns"
+  ((let ((plans (ch21-answer-vacuum-plans)))
+     (flet ((entry (s) (rest (assoc s plans :test #'equal))))
+       (list (second (entry '(A 1 1))) (second (entry '(A 0 1))) (second (entry '(B 1 0)))
+	     (second (entry '(A 1 0))) (second (entry '(B 0 1)))
+	     (mapcar #'(lambda (s) (first (entry s))) '((A 1 1) (B 1 1) (A 1 0) (B 0 1) (A 0 1) (B 1 0))))))
+   '((suck right suck) (right suck) (left suck) (suck) (suck) (89/400 89/400 3/4 3/4 21/40 21/40)))
+
   ;; 21-Reinforcement-Learning/ex_7
   "ch21-ex07: direct utility estimation on 10x10 worlds, and a linear fit"
   "in x and y of its estimates, good with the goal in a corner only"
@@ -456,6 +513,20 @@
 					 (list (float (ch21-manhattan s '(5 5)) 1d0))))))
    (destructuring-bind (corner centre centre-distance) *
      (and (< corner 1d-8) (> centre 1d-4) (< centre-distance 1d-8))))
+
+  "As in the community answer: the least-squares plane in the book's"
+  "coordinates and its sum of squared residuals, for (a) the +1 at (10,10),"
+  "(b) with the -1 at (10,1), (c) with obstacles, (d) with the wall from"
+  "(5,2) to (5,9), and (e) the +1 at (5,5)"
+  ((mapcar #'(lambda (args) (apply #'ch21-plane args))
+	   '(((10 10)) ((10 10) (10 1))
+	     ((10 10) (10 1) ((1 2) (1 5) (3 7) (4 6) (6 5) (6 10) (7 2) (7 3) (8 4) (9 4)))
+	     ((10 10) (10 1) ((5 2) (5 3) (5 4) (5 5) (5 6) (5 7) (5 8) (5 9)))
+	     ((5 5))))
+   (approximately-equal * '(((0.2 0.04 0.04) 0) ((0.1836 0.0311 0.0489) 2.5307)
+			    ((0.1798 0.0319 0.0475) 2.5857) ((0.1796 0.0311 0.0494) 2.5259)
+			    ((0.8667 -0.0061 -0.0061) 0.6594))
+			1e-4))
 
   ;; 21-Reinforcement-Learning/ex_11
   "ch21-ex11: REINFORCE and PEGASUS improve on the uniform random policy"
