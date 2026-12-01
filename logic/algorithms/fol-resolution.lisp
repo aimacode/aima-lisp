@@ -85,12 +85,15 @@
   paramodulation is used too, and ~Equal(s,t) is dropped when s and t unify.
   Return T when the empty clause is derived, NIL when the clauses are
   saturated or MAX-CLAUSES have been generated. [Section 9.5]"
+  ;; The input clauses are factored too, or resolution is incomplete: e.g.
+  ;; P(x) | P(y) and ~P(u) | ~P(v) only refute each other through factors.
   (let* ((usable (remove-if #'pl-tautology-p
-			    (mappend #'fol-sentence->clauses sentences)))
+			    (mappend #'(lambda (c) (cons c (fol-factors c)))
+				     (mappend #'fol-sentence->clauses sentences))))
 	 (seen (make-hash-table :test #'equal))
 	 (negated (fol-make-clause (mapcar #'pl-negate-literal
 					   (conjuncts (logic query)))))
-	 (support (list negated)))
+	 (support (cons negated (fol-factors negated))))
     (dolist (c usable) (setf (gethash (fol-canonical-key c) seen) t))
     (setf (gethash (fol-canonical-key negated) seen) t)
     (loop
