@@ -221,6 +221,9 @@
 	  (t (let ((var (find-if #'(lambda (x)
 				     (> (length (gethash x new-domains)) 1))
 				 (nary-csp-variables csp))))
+	       ;; No domain to split: one is empty, or there is no variable
+	       (when (null var)
+		 (return-from ac-domain-splitting nil))
 	       (multiple-value-bind (dom1 dom2)
 		   (partition-domain (gethash var new-domains))
 		 (let ((to-do (nary-new-to-do csp var nil)))
