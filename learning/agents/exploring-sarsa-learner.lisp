@@ -3,7 +3,7 @@
 ;;;; Exploratory reinforcement learning agent using SARSA (Section 22.3.3)
 
 ;;; Like the TD Q-learning agent of exploring-tdq-learner.lisp, but on-policy:
-;;; the update uses the Q-value of the action a' actually chosen in the new
+;;; the update uses the Q-value of the action a' chosen in the new
 ;;; state, Q(i,a) <- Q(i,a) + alpha (R(i) + Q(j,a') - Q(i,a)), instead of the
 ;;; best Q-value of that state.  The table Q may be passed in, to inspect it.
 
