@@ -582,6 +582,13 @@ probability ( a ) { table 0.3, 0.7; }"))
             :utility #'(lambda (a s) (declare (ignore s)) (if (eq a 'take) 1 0)))
            '(t nil))
    '(take take))
+  ((mapcar (make-dt-agent-program
+            :prior '((rain . 1/2) (dry . 1/2)) :actions '(take leave)
+            :transition #'(lambda (s a s2) (declare (ignore a)) (if (eq s s2) 1 0))
+            :sensor #'(lambda (e s) (declare (ignore e s)) 1)
+            :utility #'(lambda (a s) (declare (ignore a s)) 0))
+           '(t nil))
+   '(take take))
   "MDPs: zero rewards give zero utilities; policy iteration breaks ties at"
   "random; a terminal state has no policy and keeps its reward."
   ((setq zero-mdp (alists->mdp '((a (go ((w 1))))) '((a 0) (w 0))

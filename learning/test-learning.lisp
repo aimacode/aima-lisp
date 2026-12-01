@@ -655,4 +655,69 @@
   ((environment-step (funcall run-learner end-mdp
 			      (make-exploring-adp-learner '(go)) 3))
    3)
+  ((environment-step (funcall run-learner end-mdp
+			      (make-exploring-sarsa-learner
+			       '(go) (make-hash-table :test #'equal))
+			      3))
+   3)
+  "Neural networks on one example; a perceptron with no epoch keeps its"
+  "weights; a unit with zero weights outputs sigmoid(0) = 1/2."
+  ((let ((a (learning-problem-attributes one-ex)) (g (learning-problem-goals one-ex)))
+     (list (accuracy (perceptron-learning one-ex)
+		     #'(lambda (h1 e1) (nn-output h1 e1 a g)) (list ex1) g)
+	   (accuracy (backprop-learning one-ex)
+		     #'(lambda (h1 e1) (nn-output h1 e1 a g)) (list ex1) g
+		     #'rms-error)))
+   (and (= (first *) 1.0) (> (second *) 0.8)))
+  ((let ((p (make-learning-problem :attributes '((a 0 1)) :goals '((y 0 1))
+				   :examples '(((y . 1) (a . 1)) ((y . 0) (a . 0))))))
+     (accuracy (perceptron-learning p)
+	       #'(lambda (h1 e1) (nn-output h1 e1 '((a 0 1)) '((y 0 1))))
+	       (learning-problem-examples p) '((y 0 1))))
+   1.0)
+  ((let* ((net (make-perceptron 2 1))
+	  (before (mapcar #'(lambda (u) (copy-list (unit-weights u))) (first net))))
+     (nn-learning one-ex net #'perceptron-update :limit 0)
+     (equal before (mapcar #'unit-weights (first net))))
+   t)
+  ((let ((net (make-connected-nn '(2 1))))
+     (setf (unit-weights (first (first net))) (list 0 0 0))
+     (network-output '(1 1) net))
+   '(0.5))
+  ((length (rnn-outputs (make-simple-rnn 1 2 1) '((1)))) 1)
+  ((let ((xs '((1 0) (0 1))))
+     (autoencoder-reconstruction-error (autoencoder-learning xs 1 :epochs 0) xs))
+   (> * 0.1))
+  "A learning curve needs a test example, so one example gives no point; a"
+  "forest of one tree predicts as that tree; two learners that disagree, and"
+  "model sizes that tie, give the first one."
+  ((learning-curve #'(lambda (examples attributes goals)
+		       (dtl examples attributes (first goals)))
+		   #'dtpredict (learning-problem-examples one-ex)
+		   (learning-problem-attributes one-ex) (learning-problem-goals one-ex)
+		   1 1)
+   nil)
+  ((let* ((forest (random-forest-learning *majority-boolean-problem* :n-trees 1))
+	  (e (first (learning-problem-examples *majority-boolean-problem*))))
+     (list (length (random-forest-trees forest))
+	   (equal (random-forest-predict forest e)
+		  (list (first (dtpredict (first (random-forest-trees forest)) e))))))
+   '(1 t))
+  ((ensemble-predict
+    (ensemble-learning one-ex
+		       (list (cons #'(lambda (p) (declare (ignore p)) 'zero)
+				   #'(lambda (h e) (declare (ignore h e)) '(0)))
+			     (cons #'(lambda (p) (declare (ignore p)) 'one)
+				   #'(lambda (h e) (declare (ignore h e)) '(1)))))
+    ex1)
+   '(0))
+  ((mapcar #'(lambda (max-size)
+	       (nth-value 2 (model-selection
+			     #'(lambda (size examples) (declare (ignore size examples)) 'h)
+			     (learning-problem-examples *majority-boolean-problem*) 2
+			     #'(lambda (h e) (declare (ignore h e)) '(1))
+			     (learning-problem-goals *majority-boolean-problem*)
+			     :max-size max-size)))
+	   '(1 5))
+   '(1 1))
   )
