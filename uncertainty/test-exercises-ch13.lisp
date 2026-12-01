@@ -220,6 +220,111 @@
 (defun ch13-independent (p)
   #'(lambda (pits) (reduce #'* (mapcar #'(lambda (x) (if x p (- 1 p))) pits))))
 
+;;; Ex. 13.31: the probabilistic hybrid wumpus agent
+
+(defun ch13-danger-by-enumeration (observations candidates)
+  "An alist (square . P(pit or wumpus)) over the CANDIDATES, from the full
+  joint distribution of the pits of the frontier (Section 13.6) asked with
+  ENUMERATE-JOINT-ASK, and by counting the squares of the wumpus that agree
+  with the stenches.  OBSERVATIONS lists the (square breeze stench)
+  perceived."
+  (let* ((observed (mapcar #'first observations))
+	 (frontier (sort (remove-duplicates
+			  (remove-if #'(lambda (sq)
+					 (member sq observed :test #'equal))
+				     (mapcan #'(lambda (sq)
+						 (wumpus-cave-neighbors sq 4))
+					     (copy-list observed)))
+			  :test #'equal)
+			 #'wumpus-square<))
+	 (names (mapcar #'(lambda (sq) (wumpus-symbol "P" (first sq)
+						      (second sq)))
+			frontier))
+	 (k (length frontier))
+	 (joint
+	  (make-joint-prob-dist
+	   :variables names
+	   :table
+	   (loop for code from 0 below (expt 2 k)
+		 collect
+		 (let* ((values (loop for i from 0 below k
+				      collect (logbitp i code)))
+			(holes (loop for sq in frontier for v in values
+				     when v collect sq))
+			(agrees
+			 (every #'(lambda (obs)
+				    (eq (second obs)
+					(not (null (intersection
+						    (wumpus-cave-neighbors
+						     (first obs) 4)
+						    holes :test #'equal)))))
+				observations)))
+		   (cons values
+			 (if agrees
+			     (reduce #'* values
+				     :key #'(lambda (v) (if v 1/5 4/5))
+				     :initial-value 1)
+			   0))))))
+	 (wumpus (remove-if-not
+		  #'(lambda (w)
+		      (and (not (equal w '(1 1)))
+			   (not (member w observed :test #'equal))
+			   (every #'(lambda (obs)
+				      (eq (third obs)
+					  (not (null (member w
+							     (wumpus-cave-neighbors
+							      (first obs) 4)
+							     :test #'equal)))))
+				  observations)))
+		  (wumpus-cave-squares 4))))
+    (mapcar #'(lambda (sq)
+		(let ((p-pit (if (member sq frontier :test #'equal)
+				 (prob-dist-probability
+				  (enumerate-joint-ask
+				   (wumpus-symbol "P" (first sq) (second sq))
+				   nil joint)
+				  t)
+			       1/5))
+		      (p-wumpus (if (member sq wumpus :test #'equal)
+				    (/ 1 (length wumpus))
+				  0)))
+		  (cons sq (- 1 (* (- 1 p-pit) (- 1 p-wumpus))))))
+	    candidates)))
+
+(defun ch13-wumpus-risks (seeds)
+  "Run the probabilistic agent on SEEDS seeded random worlds, for at most
+  200 steps each.  Return the number of risks it took, and whether each was
+  taken when no unvisited square was provably safe, on a candidate of least
+  probability of death by enumeration."
+  (let ((risks 0) (ok t))
+    (dotimes (seed seeds)
+      #+sbcl (setf *random-state* (sb-ext:seed-random-state (+ 200 seed)))
+      (let* ((state (make-probabilistic-wumpus-state))
+	     (env (make-wumpus-world-with-program
+		   (make-one-cnf-wumpus-agent-program state))))
+	(loop repeat 200 until (termination? env)
+	      do (let ((taken (length (one-cnf-wumpus-state-risks state))))
+		   (run-environment-step env)
+		   (when (> (length (one-cnf-wumpus-state-risks state)) taken)
+		     (incf risks)
+		     (destructuring-bind (target candidates)
+			 (first (last (one-cnf-wumpus-state-risks state)))
+		       (let ((danger (ch13-danger-by-enumeration
+				      (one-cnf-wumpus-state-observations state)
+				      candidates)))
+			 (unless (and (notany
+				       #'(lambda (sq)
+					   (and (not (member sq (one-cnf-wumpus-state-visited state)
+							     :test #'equal))
+						(one-cnf-wumpus-safe? state sq)))
+				       (wumpus-cave-squares 4))
+				      (approximately-equal
+				       (cdr (assoc target danger :test #'equal))
+				       (reduce #'min danger :key #'cdr)
+				       1e-5))
+			   (setf ok nil)))))))))
+    (list risks ok)))
+
 (deftest exercises-ch13
   "Test the exercises of chapter 13"
 
@@ -408,4 +513,9 @@
    (and (> (abs (- * ch13-p22)) 1e-3)
 	(approximately-equal * 0.86 0.005)))
 
+  ;; 13-Quantifying-Uncertainity/ex_31
+  "ch13-ex31: with no safe square left, the hybrid agent takes the risk of"
+  "least probability of death, as the full joint distribution gives it"
+  ((setq ch13-risks (ch13-wumpus-risks 30))
+   (and (second *) (> (first *) 10)))
   )

@@ -291,6 +291,94 @@
 	 m
 	 (every #'(lambda (si) (pl-satisfies-p m si)) sentences))))
 
+;;; Ex. 7.35: the 1-CNF hybrid agent in the wumpus world
+
+(defun ch07-full-kb (state)
+  "What the whole history of percepts of the agent entails: the P and W
+  literals entailed by the B, S, P and W literals of every perceived square."
+  (let ((literals nil))
+    (dolist (obs (one-cnf-wumpus-state-observations state))
+      (destructuring-bind (square b s) obs
+	(setf literals (wumpus-set-literal literals "B" square b)
+	      literals (wumpus-set-literal literals "S" square s)
+	      literals (wumpus-set-literal literals "P" square nil)
+	      literals (wumpus-set-literal literals "W" square nil))))
+    (values (wumpus-entailed-literals 4 literals))))
+
+(defun ch07-pw-literals (literals)
+  "The P and W literals of an alist of literals."
+  (remove-if-not #'(lambda (pair)
+		     (member (char (symbol-name (car pair)) 0) '(#\P #\W)))
+		 literals))
+
+(defun ch07-same-literals? (a b)
+  (and (= (length a) (length b))
+       (every #'(lambda (pair) (let ((other (assoc (car pair) b)))
+				 (and other (eq (cdr other) (cdr pair)))))
+	      a)))
+
+(defun ch07-agent-square (env)
+  (copy-list (object-loc (agent-body (first (environment-agents env))))))
+
+(defun ch07-fig72-run (extra)
+  "Run the agent in the world of Fig. 7.2 until it has perceived exactly
+  [1,1], [2,1] and [1,2]; return its belief state, what the percepts
+  entail, and whether it got there."
+  (let* ((state (make-one-cnf-wumpus-state :extra-symbols extra))
+	 (env (make-wumpus-world-with-program
+	       (make-one-cnf-wumpus-agent-program state)
+	       :bspec '((at edge wall) (at (3 1) pit) (at (3 3) pit)
+			(at (4 4) pit) (at (1 3) wumpus) (at (2 3) gold))))
+	 (target '((1 1) (2 1) (1 2))))
+    (flet ((there? ()
+	     (let ((seen (mapcar #'first
+				 (one-cnf-wumpus-state-observations state))))
+	       (and (subsetp seen target :test #'equal)
+		    (subsetp target seen :test #'equal)))))
+      (loop repeat 30 until (or (there?) (termination? env))
+	    do (run-environment-step env))
+      (list (one-cnf-wumpus-state-belief state) (ch07-full-kb state)
+	    (there?)))))
+
+(defun ch07-one-cnf-trials (extra seeds)
+  "Run the agent on SEEDS seeded random worlds, for at most 200 steps each.
+  Return the number of times it walked into a square that its whole history
+  of percepts proved unsafe, whether its belief state was always entailed
+  by that history (sound), and whether it was always all of it (complete)."
+  (let ((unsafe-entries 0) (sound t) (complete t))
+    (dotimes (seed seeds)
+      #+sbcl (setf *random-state* (sb-ext:seed-random-state (+ 100 seed)))
+      (let* ((state (make-one-cnf-wumpus-state :extra-symbols extra))
+	     (env (make-wumpus-world-with-program
+		   (make-one-cnf-wumpus-agent-program state)))
+	     (deadly (mapcar #'object-loc
+			     (remove-if-not #'(lambda (o) (or (pit-p o)
+							      (wumpus-p o)))
+					    (grid-environment-objects env)))))
+	(loop repeat 200 until (termination? env)
+	      do (let ((known (ch07-full-kb state))
+		       (before (ch07-agent-square env)))
+		   (run-environment-step env)
+		   (let ((square (ch07-agent-square env)))
+		     (when (and (not (equal square before))
+				(or (wumpus-literal known "P" square)
+				    (wumpus-literal known "W" square)))
+		       (incf unsafe-entries))
+		     ;; in a deadly square the agent dies at its next action
+		     (unless (member square deadly :test #'equal)
+		       (let ((full (ch07-full-kb state))
+			     (belief (ch07-pw-literals
+				      (one-cnf-wumpus-state-belief state))))
+			 (unless (every #'(lambda (pair)
+					    (let ((other (assoc (car pair) full)))
+					      (and other
+						   (eq (cdr other) (cdr pair)))))
+					belief)
+			   (setf sound nil))
+			 (unless (ch07-same-literals? belief full)
+			   (setf complete nil)))))))))
+    (list unsafe-entries sound complete)))
+
 (deftest exercises-ch07
   "Test the exercises of chapter 7"
 
@@ -573,4 +661,28 @@
 			   (<=> A0 (not B0)))))
   ((pl-resolution `(and ,ch07-axioms (not S0) A0) '(not S1)) t)
   ((ch07-entails-tt `(and ,ch07-axioms (not S0) A0) '(not S1)) t)
+
+  ;; 7-Logical-Agents/ex_35
+  "ch07-ex35: a 1-CNF belief state is sound but loses disjunctions, which"
+  "the extra symbols B and S keep"
+  "In the world of Fig. 7.2, [2,1] is breezy and [1,2] is not, so only the"
+  "percepts as a whole know P31; both belief states know W13."
+  ((setq ch07-fig72 (ch07-fig72-run nil))
+   (and (third *)
+	(wumpus-literal (second *) "P" '(3 1))
+	(wumpus-literal (second *) "W" '(1 3))
+	(not (nth-value 1 (wumpus-literal (first *) "P" '(3 1))))
+	(wumpus-literal (first *) "W" '(1 3))))
+  ((setq ch07-fig72-extra (ch07-fig72-run t))
+   (and (third *)
+	(wumpus-literal (first *) "P" '(3 1))
+	(wumpus-literal (first *) "B" '(2 1))))
+  "On seeded worlds the 1-CNF belief state is sound, and with B and S it is"
+  "complete; only the agent without them walks into squares the percepts"
+  "prove unsafe."
+  ((setq ch07-trials (ch07-one-cnf-trials nil 60)) (second *))
+  ((setq ch07-trials-extra (ch07-one-cnf-trials t 60))
+   (and (second *) (third *)))
+  ((first ch07-trials-extra) 0)
+  ((first ch07-trials) (> * 0))
   )
