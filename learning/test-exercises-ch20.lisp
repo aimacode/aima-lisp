@@ -347,6 +347,18 @@
 					       x))
 			    (cdr (assoc (attribute-name g) x))))))
    '((4 12) 5))
+  ((let* ((p *restaurant-multivalued-problem*) (e (learning-problem-examples p)))
+     (loop for x in e for i from 1
+	   collect (let ((h (naive-bayes-learning (make-learning-problem :examples (remove x e)
+									  :attributes (learning-problem-attributes p)
+									  :goals (learning-problem-goals p)))))
+		     (list i (cdr (assoc 'willwait x)) (nb-hypothesis-priors h)
+			   (mapcar #'(lambda (c)
+				       (cons (car c)
+					     (reduce #'* (mapcar #'(lambda (am) (cdr (assoc (cdr (assoc (car am) x)) (cdr am))))
+								 (cdr c)))))
+				   (nb-hypothesis-models h))))))
+   0)
 
   ;; 20-Learning-Probabilistic-Models/ex_3
   "ch20-ex3: as in the community answer, Ann sells a bag of up to 16"
