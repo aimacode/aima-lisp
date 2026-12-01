@@ -132,6 +132,94 @@
 		table))))
     (make-joint-prob-dist :variables '(p13 p22 p31 ok) :table (nreverse table))))
 
+;;; Joint distributions over three Boolean variables A, B, C
+
+(defun ch13-abc-joint (weight)
+  "The joint over A, B, C whose entry for (a b c) is (WEIGHT a b c),
+  normalized."
+  (let* ((events (all-assignments '(a b c)))
+	 (total (reduce #'+ events :key #'(lambda (v) (apply weight v)))))
+    (make-joint-prob-dist
+     :variables '(a b c)
+     :table (mapcar #'(lambda (v) (cons v (/ (apply weight v) total))) events))))
+
+(defun ch13-random-abc-joint ()
+  (let ((weights (loop repeat 8 collect (+ 0.05d0 (random 0.95d0)))))
+    (ch13-abc-joint #'(lambda (a b c)
+			(nth (position (list a b c) (all-assignments '(a b c))
+				       :test #'equal)
+			     weights)))))
+
+;;; A toy bag-of-words corpus: one Boolean (0/1) attribute per word
+
+(defparameter *ch13-words* '(ball goal team vote law party))
+
+(defun ch13-document (words &optional topic)
+  "The example of a document that contains WORDS, of category TOPIC."
+  (append (when topic (list (cons 'topic topic)))
+	  (mapcar #'(lambda (w) (cons w (if (member w words) 1 0))) *ch13-words*)))
+
+(defparameter *ch13-corpus*
+  (make-learning-problem
+   :attributes (mapcar #'(lambda (w) (list w 0 1)) *ch13-words*)
+   :goals '((topic sport politics))
+   :examples (append
+	      (mapcar #'(lambda (ws) (ch13-document ws 'sport))
+		      '((ball goal) (ball team) (goal team party) (ball goal team)))
+	      (mapcar #'(lambda (ws) (ch13-document ws 'politics))
+		      '((vote law) (vote party) (ball law party) (vote law party))))))
+
+;;; Pits in the 4x4 wumpus world after visiting [1,1], [1,2] and [2,1],
+;;; with breezes in [1,2] and [2,1]
+
+(defun ch13-square (x y)
+  (intern (format nil "P~D~D" x y)))
+
+(defparameter *ch13-unknown*
+  (loop for x from 1 to 4
+	nconc (loop for y from 1 to 4
+		    unless (member (list x y) '((1 1) (1 2) (2 1)) :test #'equal)
+		      collect (ch13-square x y)))
+  "The 13 squares that may hold a pit.")
+
+(defun ch13-pit-placements (squares weight)
+  "The placements of pits in SQUARES (lists of T/NIL) of positive (WEIGHT
+  placement), with their weights."
+  (loop for pits in (all-assignments squares)
+	for w = (funcall weight pits)
+	when (plusp w) collect (cons pits w)))
+
+(defun ch13-breezes (squares pits)
+  "The breezes in [1,2] and [2,1] that the pits imply."
+  (flet ((has (s) (nth (position s squares) pits)))
+    (list (if (or (has 'p13) (has 'p22)) t nil)
+	  (if (or (has 'p22) (has 'p31)) t nil))))
+
+(defun ch13-pits-joint (squares weight)
+  "The joint over the pits of SQUARES and the breezes B12, B21."
+  (make-joint-prob-dist
+   :variables (append squares '(b12 b21))
+   :table (mapcar #'(lambda (entry)
+		      (cons (append (car entry) (ch13-breezes squares (car entry)))
+			    (cdr entry)))
+		  (ch13-pit-placements squares weight))))
+
+(defun ch13-count-pits (squares weight target)
+  "P(pit in TARGET | both breezes), by summing the weights of the
+  placements that explain the breezes, written out."
+  (let ((num 0) (den 0))
+    (dolist (entry (ch13-pit-placements squares weight) (/ num den))
+      (when (every #'identity (ch13-breezes squares (car entry)))
+	(incf den (cdr entry))
+	(when (nth (position target squares) (car entry))
+	  (incf num (cdr entry)))))))
+
+(defun ch13-exactly-3 (pits)
+  (if (= (count t pits) 3) 1 0))
+
+(defun ch13-independent (p)
+  #'(lambda (pits) (reduce #'* (mapcar #'(lambda (x) (if x p (- 1 p))) pits))))
+
 (deftest exercises-ch13
   "Test the exercises of chapter 13"
 
@@ -263,4 +351,61 @@
   ((> (ch13-joint-p 'p22 '((ok . t)) ch13-pits)
       (ch13-joint-p 'p22 '((ok . t)) (ch13-pit-joint 1/5)))
    *)
+
+  ;; 13-Quantifying-Uncertainity/ex_3
+  "ch13-ex03: the true statement holds on random joints, the false ones"
+  "have counterexamples"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1303)) t))
+  ((loop repeat 20
+	 always (let ((p (ch13-random-abc-joint)))
+		  ;; P(a | b, c) P(b | c) = P(b | a, c) P(a | c)
+		  (approximately-equal
+		   (* (ch13-joint-p 'a '((b . t) (c . t)) p)
+		      (ch13-joint-p 'b '((c . t)) p))
+		   (* (ch13-joint-p 'b '((a . t) (c . t)) p)
+		      (ch13-joint-p 'a '((c . t)) p))
+		   1e-9)))
+   t)
+  "A independent of B, C, with B = C: P(a | b, c) = P(a), not P(b | c) = P(b)"
+  ((setq ch13-p2 (ch13-abc-joint #'(lambda (a b c) (declare (ignore a))
+				     (if (eq b c) 1 0)))))
+  ((= (ch13-joint-p 'a '((b . t) (c . t)) ch13-p2) (ch13-joint-p 'a nil ch13-p2)) t)
+  ((/= (ch13-joint-p 'b '((c . t)) ch13-p2) (ch13-joint-p 'b nil ch13-p2)) t)
+  "A, B fair coins and C = A xor B: P(a | b) = P(a), not P(a | b, c) = P(a | c)"
+  ((setq ch13-p3 (ch13-abc-joint #'(lambda (a b c) (if (eq c (not (eq a b))) 1 0)))))
+  ((= (ch13-joint-p 'a '((b . t)) ch13-p3) (ch13-joint-p 'a nil ch13-p3)) t)
+  ((/= (ch13-joint-p 'a '((b . t) (c . t)) ch13-p3) (ch13-joint-p 'a '((c . t)) ch13-p3))
+   t)
+
+  ;; 13-Quantifying-Uncertainity/ex_28
+  "ch13-ex28: naive Bayes text categorization on a toy bag-of-words corpus"
+  ((setq ch13-nb (naive-bayes-learning *ch13-corpus*)))
+  ((mapcar #'(lambda (words) (first (nb-predict ch13-nb (ch13-document words))))
+	   '((ball goal) (team) (vote law) (party)))
+   '(sport sport politics politics))
+
+  ;; 13-Quantifying-Uncertainity/ex_29
+  "ch13-ex29: exactly 3 pits among the 13 unknown squares makes the pits"
+  "dependent, and changes the answers of the independent prior"
+  ((setq ch13-exact (ch13-pits-joint *ch13-unknown* #'ch13-exactly-3)))
+  ((setq ch13-p13 (ch13-joint-p 'p13 '((b12 . t) (b21 . t)) ch13-exact))
+   (= * (ch13-count-pits *ch13-unknown* #'ch13-exactly-3 'p13)))
+  ((setq ch13-p22 (ch13-joint-p 'p22 '((b12 . t) (b21 . t)) ch13-exact))
+   (= * (ch13-count-pits *ch13-unknown* #'ch13-exactly-3 'p22)))
+  ((ch13-joint-p 'p31 '((b12 . t) (b21 . t)) ch13-exact) (= * ch13-p13))
+  "The prior is no longer a product: P(p13, p22) /= P(p13) P(p22)"
+  ((abs (- (* (ch13-joint-p 'p13 '((p22 . t)) ch13-exact)
+	      (ch13-joint-p 'p22 nil ch13-exact))
+	   (* (ch13-joint-p 'p13 nil ch13-exact)
+	      (ch13-joint-p 'p22 nil ch13-exact))))
+   (> * 1e-3))
+  ((setq ch13-indep (ch13-pits-joint '(p13 p22 p31) (ch13-independent 1/5))))
+  ((ch13-joint-p 'p13 '((b12 . t) (b21 . t)) ch13-indep)
+   (and (= * (ch13-count-pits '(p13 p22 p31) (ch13-independent 1/5) 'p13))
+	(> (abs (- * ch13-p13)) 1e-3)
+	(approximately-equal * 0.31 0.005)))
+  ((ch13-joint-p 'p22 '((b12 . t) (b21 . t)) ch13-indep)
+   (and (> (abs (- * ch13-p22)) 1e-3)
+	(approximately-equal * 0.86 0.005)))
+
   )
