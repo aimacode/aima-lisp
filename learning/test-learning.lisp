@@ -438,13 +438,13 @@
 			      :examples '(((y . 1) (a . 0)) ((y . 1) (a . 1)))))
    '((1) (0)))
   ((dll 2 nil '((a 1 0)) '(y 1 0)) '((0)))
-  "AdaBoost stops at the first perfect stump."
+  "AdaBoost runs K rounds even after a perfect stump [Fig. 19.25]."
   ((setq perfect (make-learning-problem
 		  :attributes '((a 0 1) (b 0 1)) :goals '((y 0 1))
 		  :examples '(((y . 0) (a . 0) (b . 0)) ((y . 0) (a . 0) (b . 1))
 			      ((y . 1) (a . 1) (b . 1)) ((y . 1) (a . 1) (b . 0))))))
   ((setq boosted (adaboost perfect #'stump-learning #'stump-predict 5)))
-  ((length (boosted-hypothesis-hypotheses boosted)) 1)
+  ((length (boosted-hypothesis-hypotheses boosted)) 5)
   ((accuracy boosted #'boosted-predict (learning-problem-examples perfect)
 	     (learning-problem-goals perfect))
    1.0)
@@ -458,6 +458,11 @@
    0)
   "Determinations and FOIL with nothing to explain."
   ((minimal-consistent-det nil '(pizza soda) '(party yes no)) nil)
+  "A determination that does not exist, and a decision list that does not."
+  ((minimal-consistent-det '(((party . yes) (pizza . 1)) ((party . no) (pizza . 1)))
+			   '(pizza) '(party yes no))
+   :fail)
+  ((dll 1 '(((y . 1) (a . 0)) ((y . 0) (a . 0))) '((a 1 0)) '(y 1 0)) :fail)
   ((foil nil (xy-bindings '((anne peter))) '(parent ?x ?y) *family-facts*) nil)
   "Regression and classification from zero epochs keep the initial weights."
   ((linear-regression-learning perfect :epochs 0) '(0 0 0))
