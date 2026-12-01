@@ -74,7 +74,10 @@
    (cdr (assoc action state-model :test #'equal))))
                        
 (defun random-transition (transitions &aux (r (random 1.0)))
-  (dolist (transition transitions)
+  ;; when the probabilities sum to slightly less than 1 because of rounding,
+  ;; a draw beyond their sum goes to the last destination, not to nil
+  (dolist (transition transitions
+	   (transition-destination (car (last transitions))))
     (decf r (transition-probability transition))
     (unless (plusp r) (return (transition-destination transition)))))
 
