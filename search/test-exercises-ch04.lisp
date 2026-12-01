@@ -336,9 +336,9 @@
 (defun ch04-navigate (error-rate recovery seed &key (episodes 20)
 				 (max-steps 1000))
   "Run the polygon navigation agent; return the world and the agent."
-  #+sbcl (setf *random-state* (sb-ext:seed-random-state seed))
-  #-sbcl seed
-  (let* ((agent (make-polygon-navigation-agent
+  (let* ((*random-state* #+sbcl (sb-ext:seed-random-state seed)
+			 #-sbcl (progn seed (make-random-state t)))
+	 (agent (make-polygon-navigation-agent
 		 :polygons *ch04-polygons* :goal *ch04-polygon-goal*
 		 :recovery recovery))
 	 (world (make-polygon-world
