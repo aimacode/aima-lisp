@@ -284,7 +284,7 @@ Every change must keep the test examples passing (`(asdf:test-system "aima")`, r
 
 ## Authors
 
-In order of the lines they wrote in the current files: Donato Meoli, Peter Norvig; see also [all the contributors](https://github.com/aimacode/aima-lisp/graphs/contributors).
+In order of the lines they wrote in the current files: [Donato Meoli](https://github.com/dmeoli), [Peter Norvig](https://github.com/norvig); see also [all the contributors](https://github.com/aimacode/aima-lisp/graphs/contributors).
 
 ## Other aimacode projects
 
