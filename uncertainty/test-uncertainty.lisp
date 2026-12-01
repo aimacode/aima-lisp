@@ -106,7 +106,9 @@
    (> (second (car *)) 0))
 
   "Generative programs of open-universe models (Chapter 15)."
-  ((multiple-value-list (generate-citation-world 20))
+  "(with 30 researchers: the sampled number can run to millions, and the"
+  "papers with it)"
+  ((multiple-value-list (generate-citation-world 20 30))
    (destructuring-bind (researchers papers citations) *
      (and (= (length citations) 20)
           (every #'(lambda (c) (member (citation-cited-paper c) papers)) citations)
@@ -450,5 +452,5 @@ probability ( Earthquake ) { table 0.002, 0.998; }")))
   ((setf (pomdp-gamma two-state-pomdp) 0))
   ((utility-of-belief (pomdp-value-iteration two-state-pomdp 0.1) '(1/2 1/2))
    (approximately-equal * 1/2 1e-6))
-  ((nth-value 2 (generate-citation-world 0)) nil)
+  ((nth-value 2 (generate-citation-world 0 3)) nil)
   )
