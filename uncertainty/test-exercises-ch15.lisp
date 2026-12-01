@@ -397,6 +397,125 @@
   (multiple-value-bind (a b) (ch15-grid-heading-hmm 6 6 keep)
     (/ (loop repeat runs sum (ch15-track-error 6 6 a b 40)) runs)))
 
+;;; The vacuum robot in a room (MAZE-HMM): the room of the exercises, the
+;;; square of a state (a cell, or a (cell heading) list), and the error of
+;;; a path of states against the true one.
+
+(defparameter *ch15-room* '("##################"
+			    "#....#.....##....#"
+			    "#.##...#.#....#..#"
+			    "#..#.#...#.##...##"
+			    "#....#.#......#..#"
+			    "##################"))
+
+(defun ch15-seed (seed)
+  #+sbcl (setf *random-state* (sb-ext:seed-random-state seed))
+  #-sbcl (declare (ignore seed))
+  seed)
+
+(defun ch15-cell (state)
+  (if (consp (first state)) (first state) state))
+
+(defun ch15-mean (numbers)
+  (/ (reduce #'+ numbers) (length numbers)))
+
+(defun ch15-path-error (path path-states true true-states)
+  "Mean Manhattan distance between the squares of the state indices PATH
+  (of a model with states PATH-STATES) and TRUE (with TRUE-STATES)."
+  (ch15-mean (mapcar #'(lambda (i j)
+			 (let ((a (ch15-cell (nth i path-states)))
+			       (b (ch15-cell (nth j true-states))))
+			   (+ (abs (- (first a) (first b)))
+			      (abs (- (second a) (second b))))))
+		     path true)))
+
+(defun ch15-localisation-error (hmm states true evidence)
+  "Mean error of the most likely square of the filtered distribution."
+  (let ((f (hmm-prior hmm)))
+    (ch15-mean (mapcar #'(lambda (x e)
+			   (setf f (hmm-forward hmm f e))
+			   (ch15-path-error (list (ch15-argmax f)) states
+					    (list x) states))
+		       true evidence))))
+
+(defun ch15-excess-localisation-error (bias seeds &optional (epsilon 0.2d0)
+						     (steps 30))
+  "Mean localisation error of the fixed HMM (uniform prior, random walk)
+  minus that of the true model, for a robot that starts in the northwest
+  of the room and moves southeast with probability BIAS, over SEEDS."
+  (multiple-value-bind (fixed states) (maze-hmm *ch15-room* epsilon)
+    (let* ((robot (maze-hmm *ch15-room* epsilon :policy :southeast :bias bias))
+	   (northwest (mapcar #'(lambda (cell)
+				  (if (and (<= (first cell) 2) (<= (second cell) 8))
+				      1d0 0d0))
+			      states))
+	   (true-model (make-hmm :transition (hmm-transition robot)
+				 :sensor (hmm-sensor robot)
+				 :prior (normalize-vector northwest))))
+      (ch15-mean
+       (mapcar #'(lambda (seed)
+		   (ch15-seed seed)
+		   (multiple-value-bind (true evidence)
+		       (hmm-sample robot steps northwest)
+		     (- (ch15-localisation-error fixed states true evidence)
+			(ch15-localisation-error true-model states true evidence))))
+	       seeds)))))
+
+(defun ch15-heading-errors (seeds)
+  "For the bump-and-turn robot, the Viterbi path errors with the model that
+  knows the heading and with the random-walk model, over SEEDS."
+  (multiple-value-bind (bump bump-states) (maze-hmm *ch15-room* 0.2d0 :policy :bump)
+    (multiple-value-bind (walk walk-states) (maze-hmm *ch15-room* 0.2d0)
+      (let ((with-heading nil) (without nil))
+	(dolist (seed seeds (list (ch15-mean with-heading) (ch15-mean without)))
+	  (ch15-seed seed)
+	  (multiple-value-bind (true evidence) (hmm-sample bump 30)
+	    (push (ch15-path-error (hmm-viterbi bump evidence) bump-states
+				   true bump-states)
+		  with-heading)
+	    (push (ch15-path-error (hmm-viterbi walk evidence) walk-states
+				   true bump-states)
+		  without)))))))
+
+(defun ch15-policy-observer (seeds &optional (steps 40))
+  "For each of the three policies (random walk, southeast with bias .9,
+  bump and turn), sample runs over SEEDS, identify the policy as the block of
+  largest posterior in the filtered mixture, and track the robot with
+  Viterbi on the true policy and on the identified one.  Return the number
+  of runs identified right for each policy, and the mean errors of the
+  tracking with the known and with the identified policy."
+  (let* ((policies (list (multiple-value-list (maze-hmm *ch15-room* 0.2d0))
+			 (multiple-value-list
+			  (maze-hmm *ch15-room* 0.2d0 :policy :southeast :bias 0.9d0))
+			 (multiple-value-list
+			  (maze-hmm *ch15-room* 0.2d0 :policy :bump))))
+	 (identified nil) (known nil) (guessed nil))
+    (multiple-value-bind (observer blocks) (hmm-mixture (mapcar #'first policies))
+      (loop for (robot robot-states) in policies
+	    for k from 0
+	    do (push (loop for seed in seeds
+			   count (progn
+				   (ch15-seed seed)
+				   (multiple-value-bind (true evidence)
+				       (hmm-sample robot steps)
+				     (let* ((f (hmm-filter observer evidence))
+					    (posterior
+					      (loop for j below 3
+						    collect (loop for p in f
+								  for b in blocks
+								  when (= (car b) j) sum p)))
+					    (best (ch15-argmax posterior))
+					    (model (nth best policies)))
+				       (push (ch15-path-error (hmm-viterbi robot evidence)
+							      robot-states true robot-states)
+					     known)
+				       (push (ch15-path-error (hmm-viterbi (first model) evidence)
+							      (second model) true robot-states)
+					     guessed)
+				       (= best k)))))
+		     identified)))
+    (list (nreverse identified) (ch15-mean known) (ch15-mean guessed))))
+
 (deftest exercises-ch15
   "Test the exercises of chapter 15"
 
@@ -570,4 +689,26 @@
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_11
   "ch15-ex11: the same with keep .7"
   ((ch15-mean-track-error 0.7d0 8 11) (<= * 2.5))
+
+  ;; 15-Probabilistic-Reasoning-Over-Time/ex_7
+  "ch15-ex07: the fixed HMM loses more against the true model when the"
+  "robot moves southeast with bias .9 than when it walks at random"
+  "(400 seeded runs each; the difference stays positive on any 400 runs)"
+  ((> (ch15-excess-localisation-error 0.9d0 (iota 400))
+      (ch15-excess-localisation-error 0d0 (iota 400)))
+   t)
+
+  ;; 15-Probabilistic-Reasoning-Over-Time/ex_8
+  "ch15-ex08: with the heading in the state, Viterbi tracks the bump-and-turn"
+  "robot with less than half the error of the random-walk model (100 runs)"
+  ((ch15-heading-errors (iota 100))
+   (< (first *) (* 0.5 (second *))))
+
+  ;; 15-Probabilistic-Reasoning-Over-Time/ex_9
+  "ch15-ex09: the observer of the mixture of the three policies identifies"
+  "the policy in most of 30 runs each, and tracking with the identified"
+  "policy costs little more than knowing it"
+  ((ch15-policy-observer (iota 30))
+   (and (every #'(lambda (n) (>= n 21)) (first *))
+	(<= (third *) (+ (second *) 0.5))))
   )
