@@ -186,7 +186,7 @@
   ((setf transition0 '((A (Left . A) (Right . B))
 		       (B (Left . A) (Right . C))
 		       (C (Left . B) (Right . C)))))
-  ((satplan 'A transition0 'C 1) 'nil)
+  ((satplan 'A transition0 'C 1) :fail)
   ((satplan 'A transition0 'B 2) '(Right))
   ((satplan 'C transition0 'A 2) '(Left Left))
   ((satplan 'C transition0 'A 2 :sat-solver #'cdcl-satisfiable) '(Left Left))
@@ -391,6 +391,8 @@
   ((dpll-satisfiable "P") '((P . t)))
   ((cdcl-satisfiable "P") (pl-satisfies-p * "P"))
   ((walksat nil) t)
+  ((walksat nil :max-flips 0) nil)
+  ((walksat '("P") :max-flips 0) nil)
   ((walksat '("P")) '((P . t)))
   "Edge cases: an empty KB entails only the valid sentences, an inconsistent"
   "one entails everything, and a retracted sentence is no longer entailed."
@@ -407,6 +409,8 @@
   ((pl-fc-entails '("A") "A") t)
   "Edge cases: SATPlan from a goal state, and map coloring with one color."
   ((satplan 'A transition0 'A 2) nil)
+  ((satplan 'A transition0 'A 0) nil)
+  ((satplan 'A transition0 'B 0) :fail)
   ((dpll-satisfiable (make-map-coloring-sat '(R) *australia-neighbors*)) nil)
   "Edge cases of unification and substitution."
   ((unify '$x '$x) +no-bindings+)

@@ -9,8 +9,9 @@
   TRANSITION is a list of (state . ((action . next-state) ...)) entries;
   states and actions are any objects, compared with EQUAL.  GOAL is a state,
   or a predicate on states that is true of the goal states.  Return the list
-  of actions, or NIL if there is no plan (or if INIT is already a goal)."
-  (dotimes (horizon (1+ t-max) nil)
+  of actions, which is NIL when INIT is already a goal, or :FAIL if there is
+  no plan of at most T-MAX steps."
+  (dotimes (horizon (1+ t-max) :fail)
     (multiple-value-bind (sentence action-symbols)
 	(satplan-translate init transition goal horizon)
       (let ((model (funcall sat-solver sentence)))
