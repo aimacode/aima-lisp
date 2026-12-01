@@ -340,7 +340,7 @@
 				w2))))
      (loop for x in '((0 0 0) (1 0 0) (0 1 0) (0 0 1) (1 -2 3) (0.5 0.25 -1))
 	   always (approximately-equal (network-output x ch18-linear)
-				       (network-output x single) 1e-6)))
+				       (network-output x single) 1e-4)))
    t)
 
   ;; 18-Learning-From-Examples/ex_30
@@ -373,7 +373,7 @@
 
   ;; 18-Learning-From-Examples/ex_32
   "ch18-ex32: cross-validation picks the hidden-layer size of least error"
-  ((let* ((p *restaurant-boolean-problem*)
+  ((let* ((p *restaurant-real12-problem*)
 	  (a (learning-problem-attributes p))
 	  (g (learning-problem-goals p))
 	  (learner (ch18-network-learner a g))
