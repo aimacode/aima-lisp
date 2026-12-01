@@ -315,6 +315,43 @@
       (walk nil ev))
     best))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch23-ww-strings (max-length)
+  "The strings of a's and b's that the noncontracting grammar of the
+  community answer for ww generates, up to MAX-LENGTH symbols: S -> a A S |
+  b B S | a AE | b BE, AE -> ah, BE -> bh, ah -> a, bh -> b, X y -> y X and
+  X yh -> xh y for X in {A, B} and y in {a, b}."
+  (let ((rules (append '(((S) (a A S)) ((S) (b B S)) ((S) (a AE)) ((S) (b BE))
+			 ((AE) (ah)) ((BE) (bh)) ((ah) (a)) ((bh) (b)))
+		       (loop for (x xh) in '((A ah) (B bh))
+			     nconc (loop for (y yh) in '((a ah) (b bh))
+					 collect (list (list x y) (list y x))
+					 collect (list (list x yh) (list xh y))))))
+	(seen (make-hash-table :test #'equal))
+	(frontier (list '(S)))
+	(generated nil))
+    (loop while frontier
+	  do (let ((form (pop frontier)))
+	       (if (every #'(lambda (x) (member x '(a b))) form)
+		   (pushnew form generated :test #'equal)
+		 (loop for (lhs rhs) in rules
+		       do (loop for i from 0 to (- (length form) (length lhs))
+				when (equal (subseq form i (+ i (length lhs))) lhs)
+				  do (let ((new (append (subseq form 0 i) rhs (subseq form (+ i (length lhs))))))
+				       (when (and (<= (length new) max-length) (not (gethash new seen)))
+					 (setf (gethash new seen) t)
+					 (push new frontier))))))))
+    generated))
+
+(defun ch23-distortions (spans)
+  "d_i = START(f_i) - END(f_i-1) - 1 for the French spans (start end) of the
+  phrases, in the order of the English phrases."
+  (loop for (start nil) in spans
+	for previous-end = 0 then end
+	for (nil end) in spans
+	collect (- start previous-end 1)))
+
 (deftest exercises-ch23
   "Test the exercises of chapter 23"
 
@@ -337,6 +374,15 @@
 				 (and (evenp n) (equal s (reverse s))))))
    t)
 
+  "As in the community answer: the noncontracting grammar for ww, with"
+  "shadows A, B, end markers AE, BE and hatted letters ah, bh, generates"
+  "exactly the 30 strings ww up to length 8"
+  ((ch23-ww-strings 8)
+   (and (= (length *) 30)
+	(null (set-exclusive-or * (loop for n from 1 to 4
+					nconc (mapcar #'(lambda (w) (append w w)) (ch23-all-strings '(a b) n)))
+				:test #'equal))))
+
   ;; 23-Natural-Language-For-Communication/ex_7
   "ch23-ex07: each grammar parses the sentence as often as the rules allow"
   ((setq ch23-walk '(someone walked slowly to the supermarket)))
@@ -347,11 +393,36 @@
 	   *ch23-walk-grammars*)
    (some #'plusp *))
 
+  "As in the community answer: one parse tree in B and in C, and the six"
+  "example sentences of each grammar (three English, three not) with the"
+  "extended lexicon"
+  ((mapcar #'(lambda (rules) (ch23-count-parses ch23-walk *ch23-walk-lexicon* rules))
+	   *ch23-walk-grammars*)
+   '(0 1 1))
+  ((let ((lexicon '((Pronoun -> someone she) (Verb -> walked slept ran)
+		    (Adv -> slowly soundly very quickly quietly) (Prep -> to in after)
+		    (Article -> the a) (Noun -> supermarket dog dogs park station cat dinner garden))))
+     (loop for rules in *ch23-walk-grammars*
+	   for sentences in '(((the dog slept in the park) (she ran very quickly to the station)
+			       (the cat slept very soundly after dinner) (dog slept in park after the dinner)
+			       (she slept soundly very in the park) (a dogs slept in the garden))
+			      ((the dog ran quickly after the cat) (she slept soundly in the garden)
+			       (a cat walked in the park after dinner) (the the dog slept in the park)
+			       (dog ran quickly to the station) (she slept quickly soundly slowly in the park))
+			      ((a cat slept quietly in the garden) (someone walked to the station after dinner)
+			       (she ran to the park very quickly) (a the dog slept in the park)
+			       (she ran to the station quickly quickly) (a dogs ran quickly to the station)))
+	   always (every #'(lambda (s) (plusp (ch23-count-parses s lexicon rules))) sentences)))
+   t)
+
   ;; 23-Natural-Language-For-Communication/ex_11
   "ch23-ex11: the parses of 'Sally swims in streams and pools'"
   ((setq ch23-sally '(Sally swims in streams and pools)))
   ((ch23-check-grammar ch23-sally *ch23-sally-lexicon* *ch23-sally-rules*) t)
   ((ch23-count-parses ch23-sally *ch23-sally-lexicon* *ch23-sally-rules*) (> * 1))
+
+  "As in the community answer: two trees"
+  ((ch23-count-parses ch23-sally *ch23-sally-lexicon* *ch23-sally-rules*) 2)
 
   ;; 23-Natural-Language-For-Communication/ex_12
   "ch23-ex12: subject-verb agreement by augmentation"
@@ -366,6 +437,20 @@
 	   '((I smell the wumpus) (it smells the wumpus) (the wumpus smells)
 	     (I smells the wumpus) (it smell the wumpus) (the wumpus smell)))
    '(t t t nil nil nil))
+
+  "The grammar of the community answer, with a category for each person:"
+  "they shoot it, he smells me, not they shoots it, he smell me"
+  ((let ((g (ch23-grammar '((PronounPlain -> I you we they) (PronounThird -> he she it)
+			    (PronounObject -> me you him her it us them) (Article -> the a)
+			    (Noun -> wumpus pit) (VerbPlain -> smell shoot) (VerbThird -> smells shoots))
+			  '((S -> NPplain VPplain) (S -> NP3 VP3) (NPplain -> PronounPlain)
+			    (NP3 -> PronounThird) (NP3 -> Article Noun) (VPplain -> VerbPlain NP)
+			    (VPplain -> VerbPlain) (VP3 -> VerbThird NP) (VP3 -> VerbThird)
+			    (NP -> PronounObject) (NP -> Article Noun)))))
+     (mapcar #'(lambda (s) (ch23-accepts-p s g))
+	     '((I smell the wumpus) (it smells the pit) (they shoot it) (he smells me)
+	       (I smells the wumpus) (it smell the pit) (they shoots it) (he smell me))))
+   '(t t t t nil nil nil nil))
 
   ;; 23-Natural-Language-For-Communication/ex_13
   "ch23-ex13: CYK returns the more probable of the two parses of 'I can fish'"
@@ -386,6 +471,21 @@
 	  (equal tree (if (eq kind 'modal)
 			  '(S (NP I) (VP (Modal can) (Verb fish)))
 			'(S (NP I) (VP (Verb can) (NP fish))))))))
+
+  "As in the community answer: the two priors 0.00096 and 0.0002304, their"
+  "sum, and the posteriors 0.806 and 0.194"
+  ((let* ((lexicon '((NP can 0.06d0) (NP fish 0.18d0) (NP I 0.16d0)
+		     (Verb can 0.01d0) (Verb fish 0.1d0) (Modal can 0.3d0)))
+	  (modal (nth-value 1 (cyk-best-parse '(I can fish)
+					      (make-pcfg :rules '((S NP VP 1.0d0) (VP Verb NP 0.8d0)
+								  (VP Modal Verb 0.2d0))
+							 :lexicon lexicon))))
+	  (verb (nth-value 1 (cyk-best-parse '(I can fish)
+					     (make-pcfg :rules '((S NP VP 1.0d0) (VP Verb NP 0.8d0))
+							:lexicon lexicon)))))
+     (list modal verb (+ modal verb) (/ modal (+ modal verb)) (/ verb (+ modal verb))))
+   (and (approximately-equal * '(0.00096d0 0.0002304d0 0.0011904d0) 1d-12)
+	(= (round (* 1000 (fourth *))) 806) (= (round (* 1000 (fifth *))) 194)))
 
   ;; 23-Natural-Language-For-Communication/ex_14
   "ch23-ex14: an augmented grammar for a^n b^n c^n"
@@ -413,6 +513,10 @@
 		       (not (ch23-accepts-p (append (rest as) bs (cons 'c cs)) ch23-abc)))))
    t)
 
+  "As in the community answer"
+  ((list (ch23-accepts-p '(a a b b c c) ch23-abc) (ch23-accepts-p '(a a b b b c) ch23-abc))
+   '(t nil))
+
   ;; 23-Natural-Language-For-Communication/ex_15
   "ch23-ex15: article-noun agreement in noun phrases"
   ((setq ch23-np (ch23-grammar '(((Noun singular) -> agent) ((Noun plural) -> agents)
@@ -422,6 +526,19 @@
   ((mapcar #'(lambda (s) (ch23-accepts-p s ch23-np))
 	   '((agents) (an agent) (the agents) (agent) (an agents)))
    '(t t t nil nil))
+
+  "The grammar of the community answer, with a and an: as in the answer,"
+  "the agent, not a agent, an pit or a agents"
+  ((let ((g (ch23-grammar '((NounSg -> wumpus pit) (NounSgVowel -> agent)
+			    (NounPlural -> agents wumpuses pits) (ArticleAny -> the)
+			    (ArticleSg -> a the) (AnSg -> an))
+			  '((NP -> NounPlural) (NP -> ArticleAny NounPlural) (NP -> ArticleSg NounSg)
+			    (NP -> AnSg NounSgVowel) (NP -> ArticleAny NounSgVowel))
+			  'NP)))
+     (mapcar #'(lambda (s) (ch23-accepts-p s g))
+	     '((agents) (an agent) (agent) (an agents) (a pit) (the agents)
+	       (the agent) (a agent) (an pit) (a agents))))
+   '(t t nil nil t t t nil nil nil))
 
   ;; 23-Natural-Language-For-Communication/ex_2
   "ch23-ex02: the PCFG of an HMM gives every string its forward probability"
@@ -444,6 +561,19 @@
    t)
   ((length (chart-parses '(is well well) (ch23-pcfg-grammar *ch23-vp-pcfg* 'VP))) (> * 1))
 
+  "As in the community answer: P('shoots the duck well well well') ="
+  "1.5e-4, P('is well well') = 0.0085 with two parses, and the probability"
+  "of a VP of 1, 2 and 3 words"
+  ((list (ch23-inside *ch23-vp-pcfg* 'VP '(shoots the duck well well well))
+	 (ch23-inside *ch23-vp-pcfg* 'VP '(is well well))
+	 (length (chart-parses '(is well well) (ch23-pcfg-grammar *ch23-vp-pcfg* 'VP))))
+   '(3/20000 17/2000 2))
+  ((let ((vocabulary '(the is shoots seems unwell well badly duck)))
+     (loop for n from 1 to 3
+	   collect (loop for s in (ch23-all-strings vocabulary n)
+			 sum (ch23-inside *ch23-vp-pcfg* 'VP s))))
+   '(1/10 11/50 68/125))
+
   ;; 23-Natural-Language-For-Communication/ex_4
   "ch23-ex04: with the empty AdjString, the NP grammar accepts exactly the"
   "phrases of positive probability, and P('the green green') sums its parses"
@@ -456,6 +586,15 @@
    t)
   ((length (chart-parses '(the green green) (ch23-pcfg-grammar *ch23-np-pcfg* 'NP)))
    (> * 1))
+
+  "As in the community answer: 0.00225, 0.0015, the two parses of 'the"
+  "green green' (0.024 and 0.0512) and their sum 0.0752"
+  ((list (ch23-inside *ch23-np-pcfg* 'NP '(a small green village))
+	 (ch23-inside *ch23-np-pcfg* 'NP '(a green green green))
+	 (* 3/5 4/5 (* 1/2 1/2 1/2) 2/5) (* 2/5 4/5 1 2/5 2/5)
+	 (ch23-inside *ch23-np-pcfg* 'NP '(the green green))
+	 (length (chart-parses '(the green green) (ch23-pcfg-grammar *ch23-np-pcfg* 'NP))))
+   '(9/4000 3/2000 3/125 32/625 47/625 2))
 
   ;; 23-Natural-Language-For-Communication/ex_20
   "ch23-ex20: the most probable order of 4 words under a bigram model of"
@@ -476,6 +615,17 @@
 						      p bigrams unigrams vocabulary))
 				       (ch23-permutations phrase))))))
    (>= * 20))
+
+  "The best order of the words of the community answer"
+  ((let* ((text (text-words (read-aima-data-text "EN-text/pride.txt")))
+	  (train (subseq text 0 100000))
+	  (bigrams (make-ngram-model 2 train))
+	  (unigrams (make-hash-table :test #'equal)))
+     (dolist (w train) (incf (gethash w unigrams 0)))
+     (the-biggest #'(lambda (p) (ch23-bigram-log-probability p bigrams unigrams
+							       (+ 1 (hash-table-count unigrams))))
+		  (ch23-permutations '("i" "have" "never" "seen" "a" "better" "programming" "language"))))
+   '("programming" "language" "never" "seen" "i" "have" "a" "better"))
 
   ;; 23-Natural-Language-For-Communication/ex_10
   "ch23-ex10: the CNF form of E0 has binary rules only, and it and CYK"
@@ -529,4 +679,33 @@
             (= (ch23-phone-joint path ch23-phones) best)
             ;; the first message is normalized by P(C1)
             (= (* (car (last probabilities)) p-e1) best)))))
+  "As in the community answer: the Viterbi messages (times P(C1) = 0.5),"
+  "the 5 possible paths, the second best, the total probability, and the"
+  "best path ending in Final"
+  ((mapcar #'(lambda (m) (* m 1/2)) (second (multiple-value-list (hmm-viterbi (ch23-phone-hmm) ch23-phones))))
+   (approximately-equal * '(0.5 0.03 0.0042 0.002646 0.00166698 0.000083349 0.000013336) 1e-9))
+  ((let ((joints nil))
+     (labels ((walk (path rest)
+		(if (null rest)
+		    (let ((p (ch23-phone-joint (reverse path) ch23-phones)))
+		      (when (> p 0) (push p joints)))
+		  (dotimes (state 5) (walk (cons state path) (rest rest))))))
+       (walk nil ch23-phones))
+     (setq joints (sort joints #'>))
+     (list (length joints) (second joints) (reduce #'+ joints) (* (first joints) 3/5)))
+   (and (= (first *) 5) (approximately-equal (rest *) '(6.67d-6 2.13d-5 8.00d-6) 5d-9)))
+
+  ;; 23-Natural-Language-For-Communication/ex_19
+  "ch23-ex19: as in the community answer, the distortions of the red car"
+  "add up to -1, and in general to END(f_n) - N"
+  ((list (ch23-distortions '((1 4) (6 6) (5 5) (7 8) (9 11))) (ch23-distortions '((1 1) (3 3) (2 2))))
+   '((0 1 -2 1 0) (0 1 -2)))
+  ((every #'(lambda (perm)
+	      (let ((lengths '(1 2 1 3)) (starts nil) (pos 1))
+		(dolist (k perm) (push (cons k pos) starts) (incf pos (nth k lengths)))
+		(let ((spans (loop for k below 4
+				   collect (let ((s (cdr (assoc k starts)))) (list s (+ s (nth k lengths) -1))))))
+		  (= (reduce #'+ (ch23-distortions spans)) (- (second (car (last spans))) 7)))))
+	  (ch23-permutations '(0 1 2 3)))
+   t)
   )
