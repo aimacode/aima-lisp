@@ -282,6 +282,10 @@ One row per algorithm, in the order of the book, with the same rows in every [ai
 
 Every change must keep the test examples passing (`(asdf:test-system "aima")`, run by CI on every push and pull request); please open one pull request per change.
 
+## Authors
+
+In order of the lines they wrote in the current files: Donato Meoli, Peter Norvig; see also [all the contributors](https://github.com/aimacode/aima-lisp/graphs/contributors).
+
 ## Other aimacode projects
 
 [`aima-python`](https://github.com/aimacode/aima-python) · [`aima-java`](https://github.com/aimacode/aima-java) · [`aima-csharp`](https://github.com/aimacode/aima-csharp) · [`aima-scala`](https://github.com/aimacode/aima-scala) · [`aima-julia`](https://github.com/aimacode/aima-julia) · [`aima-javascript`](https://github.com/aimacode/aima-javascript) · [`aima-pseudocode`](https://github.com/aimacode/aima-pseudocode) · [`aima-exercises`](https://github.com/aimacode/aima-exercises) · [`aima-data`](https://github.com/aimacode/aima-data) · [`aima-glossary`](https://github.com/aimacode/aima-glossary)
