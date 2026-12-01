@@ -366,6 +366,170 @@
 	     (when (>= errors n) (incf episodes))
 	     (setf errors 0))))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch04-a*-graph (problem)
+  "A* graph search: graph search ordered by f."
+  (graph-search problem #'(lambda (q nodes)
+			    (enqueue-by-priority q nodes #'node-f-cost))))
+
+(defparameter *ch04-answer-cities*
+  '(((0.23796462709189137d0 0.5442292252959519d0) (0.36995516654807925d0 0.6039200385961945d0) (0.625720304108054d0 0.06552885923981311d0) (0.013167991554874137d0 0.83746908209646d0) (0.25935401432800764d0 0.23433096104669637d0) (0.9956448355104628d0 0.47026350752244794d0) (0.8364614512743888d0 0.47635320869933495d0))
+    ((0.7953777363901549d0 0.7710533444242457d0) (0.2936375589891831d0 0.3999248364301772d0) (0.7572331227919857d0 0.373923000357958d0) (0.35061715748682687d0 0.536956842403011d0) (0.07617061945251735d0 0.2614725429393774d0) (0.9867893552508322d0 0.2487353446641133d0) (0.806722542500113d0 0.005807666171849912d0))
+    ((0.05889783655064684d0 0.20075055214988602d0) (0.44029332129081866d0 0.5713271788858642d0) (0.41979170818884726d0 0.6723452075327679d0) (0.9906606717844875d0 0.1260285590323753d0) (0.1624145537526681d0 0.4821152789124664d0) (0.644515434616931d0 0.7563054392595282d0) (0.4996130806972451d0 0.8830574894234556d0)))
+  "The three sets of 7 cities of the community answer of exercise 4.3 (the
+  random points it drew, written out).")
+
+(defun ch04-optimal-tour-length (points)
+  "The length of the shortest closed tour of POINTS, by brute force."
+  (flet ((d (p q) (sqrt (+ (square (- (first p) (first q)))
+			   (square (- (second p) (second q)))))))
+    (loop for perm in (ch04-permutations (rest points))
+	  minimize (loop for (a b) on (append (list (first points)) perm
+					      (list (first points)))
+			 while b
+			 sum (d a b)))))
+
+(defun ch04-reachable-beliefs (problem)
+  "The belief states reachable from the initial one of PROBLEM."
+  (let ((seen (list (problem-initial-state problem)))
+	(frontier (list (problem-initial-state problem))))
+    (loop while frontier do
+	  (dolist (pair (successors problem (pop frontier)))
+	    (unless (member (cdr pair) seen :test #'equal)
+	      (push (cdr pair) seen)
+	      (push (cdr pair) frontier))))
+    seen))
+
+(defun ch04-subsets (list)
+  "The nonempty subsets of LIST."
+  (if (null list)
+      nil
+    (let ((rest (ch04-subsets (rest list))))
+      (append (list (list (first list)))
+	      (mapcar #'(lambda (s) (cons (first list) s)) rest)
+	      rest))))
+
+;;; Exercise 14: the depth-first contingency plan from (3 3) to (1 1) in the
+;;; 3x3 maze with unknown internal walls, trying Left, Down, Right, Up.  The
+;;; percept is the list of the legal moves.
+
+(defparameter *ch04-maze-cells*
+  (loop for x from 1 to 3 append (loop for y from 1 to 3 collect (list x y))))
+
+(defparameter *ch04-maze-edges*
+  (append (loop for c in *ch04-maze-cells*
+		when (< (first c) 3)
+		collect (list c (list (+ (first c) 1) (second c))))
+	  (loop for c in *ch04-maze-cells*
+		when (< (second c) 3)
+		collect (list c (list (first c) (+ (second c) 1))))))
+
+(defun ch04-maze-run (walls)
+  "The percepts and the number of moves of the depth-first walk."
+  (flet ((legal (c)
+	   (loop for m in '((-1 0) (0 -1) (1 0) (0 1))
+		 for n = (mapcar #'+ c m)
+		 when (and (member n *ch04-maze-cells* :test #'equal)
+			   (not (member (list c n) walls :test #'equal))
+			   (not (member (list n c) walls :test #'equal)))
+		 collect m)))
+    (let* ((c '(3 3)) (visited (list c)) (path (list c))
+	   (percepts (list (legal c))) (moves 0))
+      (loop until (equal c '(1 1)) do
+	    (let ((new (loop for m in (legal c)
+			     for n = (mapcar #'+ c m)
+			     unless (member n visited :test #'equal)
+			     collect n)))
+	      (if new
+		  (progn (setf c (first new))
+			 (push c visited)
+			 (push c path))
+		(progn (pop path)
+		       (when (null path) (return))
+		       (setf c (first path))))
+	      (incf moves)
+	      (push (legal c) percepts)))
+      (values (reverse percepts) moves))))
+
+(defun ch04-maze-plan-size ()
+  "Over the 2^12 wall configurations: the number of distinct first percepts,
+  of leaves and of nodes of the plan, and the largest number of moves."
+  (let ((leaves (make-hash-table :test #'equal))
+	(nodes (make-hash-table :test #'equal))
+	(firsts nil)
+	(longest 0))
+    (dotimes (bits 4096)
+      (multiple-value-bind (percepts moves)
+	  (ch04-maze-run (loop for e in *ch04-maze-edges*
+			       for i from 0
+			       when (logbitp i bits) collect e))
+	(setf (gethash percepts leaves) t
+	      longest (max longest moves))
+	(pushnew (first percepts) firsts :test #'equal)))
+    (loop for p being the hash-keys of leaves
+	  do (loop for i from 0 to (length p)
+		   do (setf (gethash (subseq p 0 i) nodes) t)))
+    (list (length firsts) (hash-table-count leaves) (hash-table-count nodes)
+	  longest)))
+
+;;; Exercise 15: the scene of the figure, in the units of its drawing.
+
+(defparameter *ch04-figure-polygons*
+  '(((1255.16d0 585.992d0) (1073.1d0 1214.09d0) (909.242d0 585.992d0))
+    ((1592.2d0 792.758d0) (1716.1d0 221.57d0) (1979.44d0 470.551d0))
+    ((1878.71d0 672.465d0) (1878.71d0 1491.73d0) (2402.12d0 1491.73d0) (2402.12d0 672.465d0))
+    ((281.148d0 26.1602d0) (281.148d0 422.141d0) (1532.79d0 422.141d0) (1532.79d0 26.1602d0))
+    ((221.973d0 717.98d0) (656.637d0 617.848d0) (893.313d0 1136.71d0) (602.016d0 1537.24d0) (146.875d0 1127.61d0))
+    ((2677.48d0 444.898d0) (2679.76d0 133.121d0) (2424.87d0 5.67969d0) (2179.1d0 151.328d0) (2179.1d0 442.621d0) (2461.29d0 633.781d0))
+    ((2661.84d0 1505.6d0) (2807.69d0 1350.64d0) (2734.77d0 584.961d0) (2470.41d0 1387.1d0))
+    ((1590.6d0 1537.33d0) (1809.38d0 1309.44d0) (1280.67d0 999.52d0) (1280.67d0 1500.86d0))))
+
+(defparameter *ch04-figure-start* '(165.02d0 204.059d0))
+(defparameter *ch04-figure-goal* '(2880.02d0 1479.07d0))
+
+(defun ch04-greedy-figure-path ()
+  "The path of the agent that always goes to the visible vertex nearest to
+  the goal, or nil if it gets stuck."
+  (let* ((problem (make-polygon-navigation-problem
+		   *ch04-figure-start* *ch04-figure-goal* *ch04-figure-polygons*))
+	 (goal (problem-goal problem))
+	 (state (problem-initial-state problem))
+	 (path (list state)))
+    (loop until (equal state goal) do
+	  (let ((best (first (sort (mapcar #'cdr (successors problem state)) #'<
+				   :key #'(lambda (q) (polygon-distance q goal))))))
+	    (unless (< (polygon-distance best goal) (polygon-distance state goal))
+	      (return-from ch04-greedy-figure-path nil))
+	    (setf state best)
+	    (push state path)))
+    (reverse path)))
+
+(defun ch04-path-length (path)
+  (loop for (a b) on path while b sum (polygon-distance a b)))
+
+;;; Exercise 16: the complete agent of the community answer, depth-limited
+;;; walks of growing limit that goal-test the observed successors.
+
+(defun ch04-answer-deepening (goal)
+  "The states the agent of the community answer visits, from (0 0)."
+  (let ((visited (list '(0 0))))
+    (labels ((succs (s) (mapcar #'(lambda (m) (ch04-grid-step s (first m)))
+				*ch04-grid-moves*))
+	     (dls (s limit path)
+	       (let ((g (find goal (succs s) :test #'equal)))
+		 (when g (push g visited) (return-from dls t)))
+	       (when (= limit 0) (return-from dls nil))
+	       (dolist (s2 (succs s) nil)
+		 (unless (member s2 path :test #'equal)
+		   (push s2 visited)
+		   (when (dls s2 (- limit 1) (cons s2 path))
+		     (return t))
+		   (push s visited)))))
+      (loop for limit from 0
+	    until (or (equal goal '(0 0)) (dls '(0 0) limit (list '(0 0))))))
+    (reverse visited)))
+
 (deftest exercises-ch04
   "Test the exercises of chapter 4"
 
@@ -412,6 +576,11 @@
 				(ch04-best-tour-cost map)))))
 		 (loop repeat 3 collect (random-tsp-map :n-cities 6))))
    *)
+  "The optimal tours of the three instances of the community answer"
+  ((mapcar #'(lambda (points)
+	       (/ (round (* 10000 (ch04-optimal-tour-length points))) 10000))
+	   *ch04-answer-cities*)
+   (every #'(lambda (x y) (< (abs (- x y)) 1d-9)) * '(2.7012d0 2.6456d0 2.7664d0)))
 
   ;; 4-Beyond-Classical-Search/ex_4
   "ch04-ex4: hill climbing on 8 queens stops where no neighbour is better;"
@@ -429,6 +598,8 @@
   ((ch04-attacking-pairs
     (node-state (random-restart-search #'ch04-random-queens-problem 100)))
    0)
+  "Every state has 56 neighbours, as in the community answer"
+  ((length (successors (make-ch04-queens-problem) '(0 0 0 0 0 0 0 0))) 56)
 
   ;; 4-Beyond-Classical-Search/ex_7
   "ch04-ex7: in the sensorless vacuum world, h(b) = max of h*(s) over b is"
@@ -447,18 +618,72 @@
    *)
   ((ch04-belief-cost ch04-physical (ch04-all-vacuum-states) #'A*-search ch04-h)
    (eql * ch04-cost))
+  "As in the community answer: the values of h*, h of the initial belief"
+  "and its cost, and the 95 beliefs for which h is exact"
+  ((sort (mapcar #'cdr ch04-h) #'<) '(0 0 1 1 2 2 3 3))
+  ((list (h-cost (make-ch04-belief-problem :physical ch04-physical
+					   :h-table ch04-h)
+		 (ch04-belief (ch04-all-vacuum-states)))
+	 ch04-cost)
+   '(3 4))
+  ((count-if #'(lambda (b)
+		 (= (h-cost (make-ch04-belief-problem :physical ch04-physical
+						      :h-table ch04-h)
+			    (ch04-belief b))
+		    (ch04-belief-cost ch04-physical b)))
+	     (ch04-subsets (ch04-all-vacuum-states)))
+   95)
+  "A* expands 10 nodes with h and with h = 0, as in the community answer"
+  ((mapcar #'(lambda (table)
+	       (let ((p (make-ch04-belief-problem
+			 :initial-state (ch04-belief (ch04-all-vacuum-states))
+			 :physical ch04-physical :h-table table)))
+		 (ch04-a*-graph p)
+		 (problem-num-expanded p)))
+	   (list ch04-h nil))
+   '(10 10))
 
   ;; 4-Beyond-Classical-Search/ex_10
   "ch04-ex10: the sensorless erratic vacuum world from all 8 states has no"
   "plan"
   ((ch04-belief-cost (make-erratic-vacuum-problem) (ch04-all-vacuum-states))
    (null *))
+  "As in the community answer: only three belief states are reachable,"
+  "the whole set and the four states in A and in B, and Suck leaves each"
+  "unchanged"
+  ((setq ch04-erratic (make-ch04-belief-problem
+		       :initial-state (ch04-belief (ch04-all-vacuum-states))
+		       :physical (make-erratic-vacuum-problem))
+	 ch04-left (ch04-belief (remove 'B (ch04-all-vacuum-states) :key #'first))
+	 ch04-right (ch04-belief (remove 'A (ch04-all-vacuum-states)
+					 :key #'first))))
+  ((ch04-reachable-beliefs ch04-erratic)
+   (and (= (length *) 3)
+	(every #'(lambda (b) (member b * :test #'equal))
+	       (list (problem-initial-state ch04-erratic) ch04-left ch04-right))))
+  ((every #'(lambda (b)
+	      (equal (cdr (assoc 'suck (successors ch04-erratic b))) b))
+	  (list (problem-initial-state ch04-erratic) ch04-left ch04-right))
+   *)
 
   ;; 4-Beyond-Classical-Search/ex_11
   "ch04-ex11: nor from the 4 states with the agent in A"
   ((ch04-belief-cost (make-erratic-vacuum-problem)
 		     (remove 'B (ch04-all-vacuum-states) :key #'first))
    (null *))
+  "Two belief states, Suck leaves each unchanged, and Right and Left go"
+  "from one to the other, as in the community answer"
+  ((setq ch04-erratic (make-ch04-belief-problem
+		       :initial-state ch04-left
+		       :physical (make-erratic-vacuum-problem))))
+  ((ch04-reachable-beliefs ch04-erratic)
+   (and (= (length *) 2)
+	(member ch04-left * :test #'equal) (member ch04-right * :test #'equal)))
+  ((mapcar #'(lambda (b action)
+	       (cdr (assoc action (successors ch04-erratic b))))
+	   (list ch04-left ch04-right ch04-left ch04-right)
+	   '(suck suck right left))
+   (equal * (list ch04-left ch04-right ch04-right ch04-left)))
 
   ;; 4-Beyond-Classical-Search/ex_5
   "ch04-ex5: AND-OR search with a table of solved states: its plans, and"
@@ -482,6 +707,11 @@
   ((multiple-value-setq (ch04-policy ch04-dist)
      (ch04-cyclic-policy ch04-slippery (ch04-all-vacuum-states))))
   ((hash-table-count ch04-dist) (= * (length (ch04-all-vacuum-states))))
+  "[Suck, L: Right, if State = 5 then L else Suck], as in the community"
+  "answer"
+  ((mapcar #'(lambda (s) (gethash s ch04-policy))
+	   '((A dirty dirty) (A clean dirty) (B clean dirty)))
+   '(suck right suck))
   ((ch04-policy-closed? ch04-slippery ch04-policy
 			(problem-initial-state ch04-slippery))
    *)
@@ -543,9 +773,31 @@
     (run-online-agent (make-lrta*-agent-program (ch04-make-scene))
 		      (ch04-make-scene) 50))
    (and (eq (first *) 'G) (< (length (second *)) 50)))
+  "On the scene of the figure of the community answer, the agent that"
+  "always goes to the visible vertex nearest to the goal is never stuck:"
+  "it goes to the left and top vertices of the pentagon, the top-left"
+  "corner of the quadrilateral, the top of the thin quadrilateral, and G,"
+  "about 3816 against the 3344 of the shortest path, 14% longer"
+  ((setq ch04-path (ch04-greedy-figure-path))
+   (equal * (mapcar #'polygon-point
+		    (list *ch04-figure-start* '(146.875d0 1127.61d0)
+			  '(602.016d0 1537.24d0) '(1590.6d0 1537.33d0)
+			  '(2661.84d0 1505.6d0) *ch04-figure-goal*))))
+  ((list (round (ch04-path-length ch04-path))
+	 (round (node-g-cost (A*-search (make-polygon-navigation-problem
+					 *ch04-figure-start* *ch04-figure-goal*
+					 *ch04-figure-polygons*))))
+	 (/ (round (* 100 (- (/ (ch04-path-length ch04-path)
+				(node-g-cost (A*-search (make-polygon-navigation-problem
+							 *ch04-figure-start* *ch04-figure-goal*
+							 *ch04-figure-polygons*))))
+			     1)))
+	    100))
+   '(3816 3344 7/50))
 
   ;; 4-Beyond-Classical-Search/ex_16
-  "ch04-ex16: online DFS on the infinite grid never reaches (1 -1); online"
+  "ch04-ex16: online DFS on the infinite grid never reaches (1 -1): it only"
+  "walks along the positive x axis, as in the community answer; online"
   "iterative deepening does"
   ((run-online-agent (make-online-dfs-agent-program (make-ch04-plane-problem))
 		     (make-ch04-plane-problem) 200)
@@ -557,4 +809,23 @@
 			 (pop ch04-walk))
 		     (make-ch04-plane-problem) 200)
    '(1 -1))
+  "The agent of the community answer visits (0 0), (1 0), (1 -1)"
+  ((ch04-answer-deepening '(1 -1)) '((0 0) (1 0) (1 -1)))
+
+  ;; 4-Beyond-Classical-Search/ex_13
+  "ch04-ex13: the 3x3 maze with unknown internal walls, as in the"
+  "community answer: 12 possible walls, 2^12 configurations, 36864 belief"
+  "states of one location, 3^12 * 9 sets of them, and 4 percepts at (1 1)"
+  ((length *ch04-maze-edges*) 12)
+  ((expt 2 (length *ch04-maze-edges*)) 4096)
+  ((* 9 (expt 2 (length *ch04-maze-edges*))) 36864)
+  ((* 9 (expt 3 (length *ch04-maze-edges*))) 4782969)
+  ((count-if #'(lambda (e) (member '(1 1) e :test #'equal)) *ch04-maze-edges*)
+   (and (= * 2) (= (expt 2 *) 4)))
+
+  ;; 4-Beyond-Classical-Search/ex_14
+  "ch04-ex14: as in the community answer, the depth-first contingency plan"
+  "from (3 3) to (1 1) over all 2^12 wall configurations: 4 first percepts,"
+  "706 leaves, 2989 nodes, and at most 14 moves"
+  ((ch04-maze-plan-size) '(4 706 2989 14))
   )
