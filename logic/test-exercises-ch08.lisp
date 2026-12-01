@@ -79,6 +79,58 @@
 (defun ch08-value (bits)
   (reduce #'(lambda (acc b) (+ (* 2 acc) b)) bits :initial-value 0))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch08-tuples (values n)
+  "All the lists of N elements of VALUES."
+  (if (= n 0)
+      (list nil)
+    (loop for v in values
+	  append (mapcar #'(lambda (rest) (cons v rest))
+			 (ch08-tuples values (- n 1))))))
+
+(defun ch08-enumerate-models (d c p f)
+  "The models with D objects, C constants, (P k) predicates and (F k)
+  functions of arity k (alists), counted by enumerating them: each
+  constant is an object, each predicate a table of D^k truth values, each
+  function a table of D^k objects or nil (a partial function)."
+  (let* ((objects (iota d))
+	 (components
+	  (append (loop repeat c collect objects)
+		  (loop for (k . n) in p
+			append (loop repeat n
+				     collect (ch08-tuples '(t nil) (expt d k))))
+		  (loop for (k . n) in f
+			append (loop repeat n
+				     collect (ch08-tuples (cons nil objects)
+							  (expt d k)))))))
+    (labels ((count-all (rest)
+	       (if (null rest)
+		   1
+		 (loop for choice in (first rest)
+		       sum (progn choice (count-all (rest rest)))))))
+      (count-all components))))
+
+(defun ch08-models-formula (d c p f)
+  "D^c times the product over k of 2^(p_k D^k) (D + 1)^(f_k D^k)."
+  (* (expt d c)
+     (loop for (k . n) in p
+	   for fk = (or (cdr (assoc k f)) 0)
+	   for prod = (* (expt 2 (* n (expt d k))) (expt (+ d 1) (* fk (expt d k))))
+	   for acc = prod then (* acc prod)
+	   finally (return acc))))
+
+;;; Exercise 18: the counter-model of the community answer, on a finite
+;;; slice: the naturals (n k) and the extra numbers (a k).
+
+(defun ch08-s (x) (list (first x) (+ (second x) 1)))
+
+(defun ch08-plus (x y)
+  (if (eq (first x) 'a)
+      x
+    (progn (dotimes (i (second x)) (setf y (ch08-s y)))
+	   y)))
+
 (deftest exercises-ch08
   "Test the exercises of chapter 8"
 
@@ -87,6 +139,19 @@
   ((ch08-same-answers-p '(Grandchild $x Elizabeth) '$x) *)
   ((ch08-same-answers-p '(GreatGrandchild Zara $x) '$x) *)
   ((ch08-same-answers-p '(Ancestor $x Eugenie) '$x) *)
+  "As in the community answer: the answers, with Edward, Sophie, Louise and"
+  "James in the tree, so that Elizabeth has 8 grandchildren"
+  ((mapcar #'(lambda (query)
+	       (remove-duplicates (ask-patterns (ch08-family-kb (make-horn-kb))
+						query '$x)))
+	   '((Grandchild $x Elizabeth) (GreatGrandchild Zara $x)
+	     (Ancestor $x Eugenie)))
+   (every #'(lambda (found expected)
+	      (null (set-exclusive-or found expected)))
+	  *
+	  '((William Harry Peter Zara Beatrice Eugenie Louise James)
+	    (George Mum)
+	    (Andrew Sarah Elizabeth Philip George Mum))))
 
   ;; 8-First-Order-Logic/ex_33
   "ch08-ex33: the four-bit adder circuit adds every pair of 4-bit numbers"
@@ -101,6 +166,12 @@
 					 '($c4 $s3 $s2 $s1 $s0))))
 			       (and out (= (ch08-value out) (+ a b))))))
    t)
+  "As in the community answer: 11 + 6 = 17"
+  ((ask-pattern ch08-adder
+		(append (list 'Adder4) (ch08-bits 11) (ch08-bits 6)
+			(list '$c4 '$s3 '$s2 '$s1 '$s0))
+		'($c4 $s3 $s2 $s1 $s0))
+   '(1 0 0 0 1))
 
   ;; 8-First-Order-Logic/ex_34
   "ch08-ex34: the gate-level adders add, for every input"
@@ -127,4 +198,49 @@
 						      '($s4 $s3 $s2 $s1 $s0))))
 					    (= (ch08-value out) (+ a b c))))))
    t)
+
+  ;; 8-First-Order-Logic/ex_6
+  "ch08-ex6: the models counted by enumeration equal the formula, as in"
+  "the community answer"
+  ((every #'(lambda (args)
+	      (= (apply #'ch08-enumerate-models args)
+		 (apply #'ch08-models-formula args)))
+	  '((2 1 ((1 . 1)) ((1 . 1))) (2 2 ((1 . 1) (2 . 1)) ((1 . 0) (2 . 0)))
+	    (3 1 ((1 . 1)) ((1 . 1))) (2 0 ((1 . 0) (2 . 1)) ((1 . 1) (2 . 0)))))
+   *)
+
+  ;; 8-First-Order-Logic/ex_18
+  "ch08-ex18: the counter-model of the community answer satisfies the"
+  "axioms, and in it a0 + 1 = a0 while 1 + a0 = a1"
+  ((setq ch08-domain (loop for kind in '(n a)
+			   append (loop for k below 12 collect (list kind k)))))
+  ((list (notany #'(lambda (x) (equal (ch08-s x) '(n 0))) ch08-domain)
+	 (every #'(lambda (m) (equal (ch08-plus '(n 0) m) m)) ch08-domain)
+	 (every #'(lambda (m)
+		    (every #'(lambda (n)
+			       (equal (ch08-plus (ch08-s m) n)
+				      (ch08-s (ch08-plus m n))))
+			   ch08-domain))
+		ch08-domain))
+   '(t t t))
+  ((list (ch08-plus '(a 0) '(n 1)) (ch08-plus '(n 1) '(a 0))) '((a 0) (a 1)))
+
+  ;; 8-First-Order-Logic/ex_13
+  "ch08-ex13: as in the community answer, the one-directional sentence (b)"
+  "gives understanding both ways, and with mutual understanding leading to"
+  "friendship and transitivity, friendship propagates"
+  ((setq ch08-friends (make-fol-definite-kb)))
+  ((progn (dolist (s '((=> (and (SpeaksLanguage $x $l) (SpeaksLanguage $y $l))
+			     (Understands $x $y))
+		       (=> (and (Understands $x $y) (Understands $y $x))
+			   (Friend $x $y))
+		       (=> (and (Friend $x $y) (Friend $y $z)) (Friend $x $z))
+		       (SpeaksLanguage Ann Italian) (SpeaksLanguage Bob Italian)
+		       (SpeaksLanguage Bob Greek) (SpeaksLanguage Cid Greek)))
+	    (tell ch08-friends s))
+	  (mapcar #'(lambda (q) (not (null (ask ch08-friends q))))
+		  '((Understands Bob Ann) (Understands Ann Bob) (Friend Ann Cid)
+		    (Understands Ann Cid))))
+   '(t t t nil))
   )
+
