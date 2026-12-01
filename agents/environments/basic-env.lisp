@@ -73,6 +73,21 @@
     (when (termination? env) (RETURN)))
   env)
 
+(defun run-environment-step (env)
+  "One step of RUN-ENVIRONMENT on an initialized environment: give each agent
+  its percept, get its action, update the world and the scores.  Return
+  whether the simulation should end."
+  (incf (environment-step env))
+  (for each agent in (environment-agents env) do
+       (setf (agent-percept agent) (get-percept env agent))
+       (setf (agent-action agent)
+	     (funcall (agent-program agent) (agent-percept agent))))
+  (update-fn env)
+  (for each agent in (environment-agents env) do
+       (setf (agent-score agent) (performance-measure env agent)))
+  (display-environment env)
+  (termination? env))
+
 (defun agent-trials (environment-fn agent-types &key (n 10))
   "Report how well a single agent does in a set of N similar environments,
   and compare that to other agents in the same set of environments.
