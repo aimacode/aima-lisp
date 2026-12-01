@@ -53,6 +53,33 @@
   (cons (cons 'class class)
 	(mapcar #'(lambda (w) (cons w (if (member w message) 1 0))) *ch22-vocabulary*)))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch22-zipf-values ()
+  "For the words of Pride and Prejudice: the total, the distinct words and
+  those seen once, the five largest counts, the least-squares alpha of f =
+  alpha / rank over all ranks and over the ranks 10 to 1000, the extreme
+  ratios f / (alpha / rank) over these ranks, and the slope of log f
+  against log rank there."
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (w (ch22-words "EN-text/pride.txt")) (incf (gethash w table 0)))
+    (let* ((counts (sort (loop for c being the hash-values of table collect c) #'>))
+	   (n (length counts))
+	   (alpha (exp (/ (loop for f in counts for r from 1 sum (+ (log (float f 1d0)) (log (float r 1d0)))) n)))
+	   (middle (subseq counts 9 1000))
+	   (ranks (loop for r from 10 to 1000 collect r))
+	   (alpha-middle (exp (/ (loop for f in middle for r in ranks sum (+ (log (float f 1d0)) (log (float r 1d0))))
+				 (length middle))))
+	   (ratios (loop for f in middle for r in ranks collect (/ f (/ alpha-middle r)))))
+      (multiple-value-bind (w0 w1)
+	  (univariate-linear-regression (mapcar #'(lambda (r) (log (float r 1d0))) ranks)
+					(mapcar #'(lambda (f) (log (float f 1d0))) middle))
+	(declare (ignore w0))
+	(list (reduce #'+ counts) n (count 1 counts) (subseq counts 0 5)
+	      (round alpha) (round alpha-middle)
+	      (/ (round (* 100 (reduce #'min ratios))) 100) (/ (round (* 100 (reduce #'max ratios))) 100)
+	      (/ (round (* 100 w1)) 100))))))
+
 (deftest exercises-ch22
   "Test the exercises of chapter 22"
 
@@ -87,6 +114,18 @@
 	  (string= (apply #'concatenate 'string words) ch22-text)
 	  (every #'(lambda (w) (> (ngram-probability ch22-unigrams (list w)) 0)) words))))
 
+  "As in the community answer, with the unigrams of the five texts of"
+  "EN-text"
+  ((let ((model (make-ngram-model 1 (loop for name in '("flatland" "pride" "sense" "federalist" "zola")
+					  append (ch22-words (format nil "EN-text/~A.txt" name))))))
+     (mapcar #'(lambda (text) (first (multiple-value-list (viterbi-segment text model))))
+	     (list ch22-text "itisatruthuniversallyacknowledged" "wheninthecourseofhumanevents"
+		   "choosespain")))
+   '(("the" "longest" "list" "of" "the" "longest" "stuff" "at" "the" "longest" "domain" "name"
+      "at" "long" "last")
+     ("it" "is" "a" "truth" "universally" "acknowledged") ("when" "in" "the" "course" "of" "human" "events")
+     ("choose" "spain")))
+
   ;; 22-Natural-Language-Processing/ex_3
   "ch22-ex03: rank-frequency data, and the least-squares Zipf exponent"
   ((setq ch22-frequencies (mapcar #'car (ngram-top (make-ngram-model 1 ch22-words) 200))))
@@ -103,6 +142,12 @@
 					   (length xs))))
 			      (< best (ch22-least-squares-error w0b w1b xs ys))))))))
    (and (< (first *) 0) (second *)))
+
+  "As in the community answer, for Pride and Prejudice: the counts, alpha"
+  "7638 over all ranks and 14864 over the ranks 10 to 1000, the ratios to"
+  "Zipf's law between 0.79 and 1.50 there, and the slope -1.13"
+  ((ch22-zipf-values)
+   '(122826 6325 2425 (4330 4162 3609 3585 2228) 7638 14864 79/100 3/2 -113/100))
 
   ;; 22-Natural-Language-Processing/ex_4
   "ch22-ex04: letter bigrams of two authors recognize held-out text of each"
