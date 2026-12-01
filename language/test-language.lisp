@@ -200,4 +200,46 @@ considered the rightful property of some one or other of their daughters.")))
    ((shift-encode "abc z" 0) "abc z")
    ((shift-encode "abc z" 26) "abc z")
    ((canonical-text "  ,;  ") "")
+
+   "Chomsky Normal Form: a PCFG with unit and longer rules becomes binary,"
+   "the probabilities of each symbol still sum to 1, and a sentence keeps"
+   "its probability: S -> NP VP [1], NP -> you [2/5], VP -> is [1/2 1/2]."
+   ((setq cnf-pcfg
+	  (pcfg->cnf (make-pcfg
+		      :rules '((S NP VP 1) (NP Pronoun 2/5) (NP Article Noun 3/5)
+			       (VP Verb 1/2) (VP Verb NP 1/2))
+		      :lexicon '((Pronoun you 1) (Article the 1) (Noun wumpus 1)
+				 (Verb is 1/2) (Verb sees 1/2))))))
+   ((every #'(lambda (r) (= (length r) 4)) (pcfg-rules cnf-pcfg)) t)
+   ((some #'(lambda (r) (member 'S (subseq r 1 3))) (pcfg-rules cnf-pcfg)) nil)
+   ((every #'(lambda (x)
+	       (= 1 (+ (loop for r in (pcfg-rules cnf-pcfg)
+			     when (eq (first r) x) sum (fourth r))
+		       (loop for l in (pcfg-lexicon cnf-pcfg)
+			     when (eq (first l) x) sum (third l)))))
+	   (remove-duplicates (append (mapcar #'first (pcfg-rules cnf-pcfg))
+				      (mapcar #'first (pcfg-lexicon cnf-pcfg)))))
+    t)
+   ((third (find-if #'(lambda (l) (and (eq (first l) 'NP) (eq (second l) 'you)))
+		    (pcfg-lexicon cnf-pcfg)))
+    (= * (* 2/5 1)))
+   ((nth-value 1 (cyk-best-parse '(you is) cnf-pcfg)) (= * (* 1 2/5 1/2 1/2)))
+   ((nth-value 1 (cyk-best-parse '(you sees the wumpus) cnf-pcfg))
+    (= * (* 1 2/5 1/2 1/2 3/5)))
+   "A word inside a longer right-hand side gets a symbol of its own, and"
+   "*GRAMMAR* is left as it is."
+   ((setq cnf-before *grammar*
+	  cnf-likes (cnf-grammar (let ((*grammar* *grammar*))
+				   (grammar :lexicon '((NP -> John Mary))
+					    :rules '((S -> NP likes NP)))))))
+   ((eq *grammar* cnf-before) t)
+   ((every #'(lambda (r) (= (length (rule-rhs r)) 2)) (grammar-rules cnf-likes)) t)
+   ((categories-for 'likes cnf-likes) (= (length *) 1))
+   ((chart-parses '(John likes Mary) cnf-likes) *)
+   ((chart-parses '(John Mary) cnf-likes) nil)
+   "A cycle of unit rules has no CNF form with the same probabilities."
+   ((handler-case (pcfg->cnf (make-pcfg :rules '((S A 1) (A B 1/2) (B A 1))
+					:lexicon '((A x 1/2))))
+      (error () :error))
+    :error)
    )

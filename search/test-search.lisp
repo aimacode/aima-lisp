@@ -774,4 +774,37 @@
   ((mapcar #'car (successors sliding '(10 10)))
    (and (= (length *) 2)
 	(subsetp '((-1/2 0) (0 -1/2)) * :test #'equal)))
+
+  "TD self-play on tic-tac-toe: the features of two positions, counted by"
+  "hand (X in the centre and in a corner, O in the opposite corner), and a"
+  "short training run."
+  ((setq td-game (make-ttt-game)
+	 td-start (game-initial-state td-game)))
+  ((ttt-linear-features
+    (make-move td-game (make-move td-game (make-move td-game td-start '(1 1))
+				  '(0 0))
+	       '(2 2)))
+   '(5 2 1 0 0 0 0 0))
+  ((setq td-pair (make-move td-game (make-move td-game (make-move td-game td-start
+								  '(1 1))
+					       '(0 0))
+			    '(2 1))))
+  "A pair of X, with O to move:"
+  ((nth 6 (ttt-linear-features td-pair)) 1)
+  ((setq td-weights (td-self-play td-game #'ttt-linear-features :episodes 20)))
+  ((length td-weights) 8)
+  ((funcall (linear-evaluation-player td-weights #'ttt-linear-features)
+	    td-game td-pair)
+   (member * (legal-moves td-game td-pair) :test #'equal))
+  ((funcall (linear-evaluation-player td-weights #'ttt-linear-features 2)
+	    td-game td-pair)
+   (member * (legal-moves td-game td-pair) :test #'equal))
+  ((linear-evaluation td-game td-weights #'ttt-linear-features td-pair)
+   (numberp *))
+  "A finished game is worth its true utility for X."
+  ((let ((s td-start))
+     (dolist (move '((0 0) (0 1) (1 0) (1 1) (2 0)) s)
+       (setf s (make-move td-game s move)))
+     (linear-evaluation td-game td-weights #'ttt-linear-features s))
+   1)
   )

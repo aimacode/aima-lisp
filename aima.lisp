@@ -174,7 +174,7 @@
     "map-coloring" "crossword" "kakuro" "cryptarithmetic"
     "erratic-vacuum" "pour" "grid-problem" "peak-finding" "sudoku" "zebra"
     "polygon-world" "sliding-manipulators")
-   ("agents" / "ps-agents" "ttt-agent"
+   ("agents" / "ps-agents" "ttt-agent" "td-self-play"
     "online-agents" "mcts-agent")))
 
 (def-aima-system logic (agents search)
@@ -231,8 +231,8 @@
    ("language" / "test-language"
     ("algorithms" / "chart-parse")
     ("domains" / "grammars" )
-    ("algorithms" / "cyk-parse" "ngrams" "information-retrieval" "decoders"
-     "parsing-search")
+    ("algorithms" / "cyk-parse" "cnf" "ngrams" "information-retrieval"
+     "decoders" "parsing-search")
     ("domains" / "prob-grammars" "corpus")))
 
 (def-aima-system multiagent ()
@@ -327,7 +327,7 @@
   "Tests of the exercises of chapter 20"
   ("learning" / "test-exercises-ch20"))
 
-(def-aima-system exercises-ch21 (learning)
+(def-aima-system exercises-ch21 (learning search)
   "Tests of the exercises of chapter 21"
   ("learning" / "test-exercises-ch21"))
 
