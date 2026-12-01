@@ -338,6 +338,8 @@
   ((->prefix "~P | Q") '(or (not P) Q))
   "Map coloring as a SAT problem: Australia with 3 colors, but not with 2."
   ((setf map-sat (make-map-coloring-sat '(R G B) *australia-neighbors*)))
+  "7 at-least-one, 21 at-most-one, and 3 clauses for each of the 9 borders."
+  ((length (args map-sat)) 55)
   ((setf map-model (dpll-satisfiable map-sat)) (pl-satisfies-p * map-sat))
   ((csp-solution? (make-australia-csp)
 		  (map-coloring-sat-solution map-model '(R G B)
