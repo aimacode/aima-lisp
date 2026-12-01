@@ -744,10 +744,13 @@
                      (= sb (fifth (first *)))
                      (<= sf 3) (<= sb 3))))
           *))
-  "As in the community answer: P(r3 | u1, u2, u3) = 0.8945, with factors"
-  "of at most 2 variables"
+  "As in the community answer: P(r3 | u1, u2, u3) = 0.8945, and in the"
+  "forward order products of at most 2 variables; the answer counts the"
+  "factors left after each step, which have at most 2 variables in both"
+  "orders, while here the size is that of the product formed before summing"
+  "out, 3 in the backward order"
   ((ch15-umbrella-orders 3)
-   (and (approximately-equal (first *) 0.8945 1e-4) (= (fourth *) 2) (= (fifth *) 2)))
+   (and (approximately-equal (first *) 0.8945 1e-4) (= (fourth *) 2) (= (fifth *) 3)))
 
   ;; 15-Probabilistic-Reasoning-Over-Time/ex_6
   "ch15-ex06: perfect sensing singles out one cell, and small noise keeps"
