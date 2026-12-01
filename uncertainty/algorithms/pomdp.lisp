@@ -110,7 +110,7 @@
     (loop repeat max-iterations
           do (setf U U2
                    U2 (remove-dominated-plans (pomdp-plans-backup pomdp U) points))
-          until (<= (max-difference U U2 points) (/ (* epsilon (- 1 gamma)) gamma)))
+          until (<= (* gamma (max-difference U U2 points)) (* epsilon (- 1 gamma))))
     U))
 
 (defun pomdp-bellman-backup (pomdp U b)
