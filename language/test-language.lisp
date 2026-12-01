@@ -242,4 +242,50 @@ considered the rightful property of some one or other of their daughters.")))
 					:lexicon '((A x 1/2))))
       (error () :error))
     :error)
+   "Edge cases: CYK on no words, on an unknown word, and with a lexical rule"
+   "of probability 0 has no parse."
+   ((multiple-value-list (cyk-best-parse nil *e-prob-chomsky*)) '(nil 0))
+   ((multiple-value-list (cyk-best-parse '(zorp is good) *e-prob-chomsky*)) '(nil 0))
+   ((multiple-value-list
+     (cyk-best-parse '(x) (make-pcfg :lexicon '((S x 0) (S y 1)) :rules nil)))
+    '(nil 0))
+   "A tree of one word, and no tree; HITS with no relevant page returns no"
+   "page, and with one page that page."
+   ((tree-words '(S "word")) '("word"))
+   ((list (tree-words nil) (tree-traces '(S "word"))) '(nil nil))
+   ((hits "zzzunknown" web) nil)
+   ((mapcar #'page-address (hits "inherit" (make-web (list (first *web-pages*)))))
+    '("A"))
+   "A one-word text is that word; models of no word count nothing; a model of"
+   "one character, and an unseen pair of characters."
+   ((multiple-value-list (viterbi-segment "it" (make-ngram-model 1 corpus-words)))
+    '(("it") 2/77))
+   ((list (ngram-model-total (make-ngram-model 1 nil))
+	  (ngram-probability (make-ngram-model 1 nil) '("a")))
+    '(0 0))
+   ((ngram-probability (make-ngram-char-model 2 '("a")) (list #\Space #\a)) 1)
+   ((ngram-probability (make-ngram-char-model 2 '("a")) (list #\z #\q)) 0)
+   "A grammar without the categories for unknown words parses no sentence"
+   "with an unknown word, as in the book; a grammar with no rules parses"
+   "nothing; a one-word sentence of a one-rule grammar has one parse, also"
+   "by search, while no words have none."
+   ((let ((g (copy-grammar *E0*)))
+      (setf (grammar-unknown-word-cats g) nil)
+      (chart-parses '(I smell a zorp) g))
+    nil)
+   ((setq run-grammar (let ((*grammar* *grammar*))
+			(grammar :lexicon '((Verb -> run)) :rules '((S -> Verb))))))
+   ((chart-parses '(run) (let ((*grammar* *grammar*))
+			   (grammar :lexicon '((Verb -> run)) :rules nil)))
+    nil)
+   ((length (chart-parses '(run) run-grammar)) 1)
+   ((astar-search-parsing '(run) run-grammar) (equal (car (last *)) '(nil S)))
+   ((list (astar-search-parsing nil *E0*) (beam-search-parsing nil *E0*)) '(nil nil))
+   "No result is asked for; the empty text is its own encoding and decoding,"
+   "and a one-letter text decodes to the most frequent letter."
+   ((ir-query unix-consultant "remove a file" 0) nil)
+   ((list (shift-encode "" 3) (shift-decode "" (make-bigram-letter-model "the cat")))
+    '("" ""))
+   ((permutation-decode "" (make-bigram-letter-model "the cat")) "")
+   ((permutation-decode "a" (make-bigram-letter-model "the cat")) "t")
    )
