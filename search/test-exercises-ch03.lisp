@@ -1,0 +1,762 @@
+;;; -*- Mode: Lisp; Syntax: Common-Lisp; -*- File: search/test-exercises-ch03.lisp
+
+;;;; Tests of the exercises of chapter 3
+
+;;;; Search helpers
+
+(defun ch03-ucs-graph (problem)
+  "Uniform-cost graph search: graph search ordered by path cost."
+  (graph-search problem #'(lambda (q nodes)
+			    (enqueue-by-priority q nodes #'node-g-cost))))
+
+(defun ch03-a*-graph (problem)
+  "A* graph search: graph search ordered by f, with no reopening."
+  (graph-search problem #'(lambda (q nodes)
+			    (enqueue-by-priority q nodes #'node-f-cost))))
+
+(defun ch03-greedy-graph (problem)
+  "Greedy best-first graph search, ordered by h."
+  (graph-search problem #'(lambda (q nodes)
+			    (enqueue-by-priority q nodes #'node-h-cost))))
+
+(defun ch03-cost (node)
+  "The path cost of a solution node, or nil for a failure."
+  (and node (node-g-cost node)))
+
+(defun ch03-path (node)
+  "The states along the path of a solution node."
+  (mapcar #'node-state (solution-nodes node)))
+
+(defun ch03-legal-path? (problem node)
+  "Is every step of the path of NODE a successor of the step before it?"
+  (let ((nodes (solution-nodes node)))
+    (every #'(lambda (n1 n2)
+	       (member (node-state n2) (successors problem (node-state n1))
+		       :key #'cdr :test #'equal))
+	   nodes (rest nodes))))
+
+;;;; A problem on an explicit graph
+
+(defstructure (ch03-graph-problem (:include problem))
+  "A problem on an explicit graph: GRAPH is an alist from each state to a
+  list of (next-state . cost) pairs, and H an alist of heuristic values."
+  (graph nil)
+  (h nil))
+
+(defmethod successors ((problem ch03-graph-problem) state)
+  (mapcar #'(lambda (pair) (cons (car pair) (car pair)))
+	  (cdr (assoc state (ch03-graph-problem-graph problem)))))
+
+(defmethod edge-cost ((problem ch03-graph-problem) node action state)
+  (declare (ignore action))
+  (cdr (assoc state (cdr (assoc (node-state node)
+				(ch03-graph-problem-graph problem))))))
+
+(defmethod h-cost ((problem ch03-graph-problem) state)
+  (or (cdr (assoc state (ch03-graph-problem-h problem))) 0))
+
+;;;; The state space of exercise 18: k has successors 2k and 2k+1
+
+(defstructure (ch03-binary-problem (:include problem (initial-state 1)
+					     (goal 11)))
+  "States are positive integers; VISITED records the goal tests, in order."
+  (visited nil))
+
+(defmethod successors ((problem ch03-binary-problem) k)
+  ;; EXPAND reverses this list, so the node of 2k comes first.
+  (list (cons 'right (+ (* 2 k) 1)) (cons 'left (* 2 k))))
+
+(defmethod goal-test ((problem ch03-binary-problem) state)
+  (push state (ch03-binary-problem-visited problem))
+  (call-next-method))
+
+(defun ch03-dls-order (limit goal)
+  "The order in which depth-limited search visits the binary state space."
+  (let ((stack (list (cons 1 0)))
+	(order nil))
+    (loop while stack do
+	  (let* ((entry (pop stack))
+		 (k (car entry))
+		 (d (cdr entry)))
+	    (push k order)
+	    (when (= k goal) (return))
+	    (when (< d limit)
+	      (push (cons (+ (* 2 k) 1) (+ d 1)) stack)
+	      (push (cons (* 2 k) (+ d 1)) stack))))
+    (nreverse order)))
+
+;;;; A chain of states 0, 1, ..., GOAL (exercise 22)
+
+(defstructure (ch03-chain-problem (:include problem (initial-state 0)))
+  "Each state k < goal has the single successor k+1.")
+
+(defmethod successors ((problem ch03-chain-problem) k)
+  (if (< k (problem-goal problem)) (list (cons 'next (+ k 1))) nil))
+
+;;;; 8-puzzle variants
+
+(defstructure (ch03-zero-8-puzzle (:include 8-puzzle-problem))
+  "The 8-puzzle with h = 0.")
+
+(defmethod h-cost ((problem ch03-zero-8-puzzle) state)
+  (declare (ignore state))
+  0)
+
+(defstructure (ch03-misplaced-8-puzzle (:include 8-puzzle-problem))
+  "The 8-puzzle with the misplaced-tiles heuristic.")
+
+(defmethod h-cost ((problem ch03-misplaced-8-puzzle) state)
+  (misplaced-tiles state))
+
+(defstructure (ch03-double-8-puzzle (:include 8-puzzle-problem))
+  "The 8-puzzle with twice the Manhattan distance, which overestimates.")
+
+(defmethod h-cost ((problem ch03-double-8-puzzle) state)
+  (* 2 (call-next-method)))
+
+(defun ch03-random-8-puzzles (n moves)
+  "N random 8-puzzle states, MOVES random moves away from the goal."
+  (loop repeat n collect (random-8-puzzle-state moves)))
+
+(defun ch03-tiles (state)
+  "The tiles of STATE in reading order, without the blank."
+  (remove 0 (loop for square from 0 to 8 collect (8-puzzle-ref state square))))
+
+(defun ch03-inversions (tiles)
+  (loop for (a . rest) on tiles
+	sum (count-if #'(lambda (b) (< b a)) rest)))
+
+(defun ch03-same-parity-as-goal? (state)
+  "The inversion-parity test: is STATE in the same class as the goal?"
+  (= (mod (ch03-inversions (ch03-tiles state)) 2)
+     (mod (ch03-inversions (ch03-tiles *8-puzzle-goal*)) 2)))
+
+(defun ch03-reachable-8-puzzle-states ()
+  "A table of the states reachable from the goal, by breadth-first search."
+  (let ((seen (make-hash-table))
+	(problem (make-8-puzzle-problem :initial-state *8-puzzle-goal*))
+	(frontier (list *8-puzzle-goal*)))
+    (setf (gethash *8-puzzle-goal* seen) t)
+    (loop while frontier do
+	  (let ((next nil))
+	    (dolist (state frontier)
+	      (dolist (pair (successors problem state))
+		(unless (gethash (cdr pair) seen)
+		  (setf (gethash (cdr pair) seen) t)
+		  (push (cdr pair) next))))
+	    (setf frontier next)))
+    seen))
+
+(defun ch03-shuffle (list)
+  "A random permutation of LIST."
+  (let ((v (coerce list 'vector)))
+    (loop for i from (- (length v) 1) downto 1
+	  do (rotatef (aref v i) (aref v (random (+ i 1)))))
+    (coerce v 'list)))
+
+(defun ch03-gaschnig (state)
+  "Gaschnig's heuristic: the moves needed when a tile may move to the blank
+  from any square."
+  (let ((s (coerce (loop for i from 0 to 8 collect (8-puzzle-ref state i))
+		   'vector))
+	(g (coerce (loop for i from 0 to 8
+			 collect (8-puzzle-ref *8-puzzle-goal* i))
+		   'vector))
+	(moves 0))
+    (loop
+     (let ((b (position 0 s)))
+       (if (/= (aref g b) 0)
+	   (let ((p (position (aref g b) s)))
+	     (rotatef (aref s b) (aref s p))
+	     (incf moves))
+	 (let ((p (loop for i from 0 to 8
+			when (and (/= (aref s i) 0) (/= (aref s i) (aref g i)))
+			return i)))
+	   (if p
+	       (progn (rotatef (aref s b) (aref s p))
+		      (incf moves))
+	     (return moves))))))))
+
+;;;; Iterative lengthening search (exercise 21)
+
+(defun ch03-cost-limited-search (problem node limit)
+  "Depth-first search of the paths of cost at most LIMIT.  Return a
+  solution node, or nil and the smallest path cost beyond LIMIT."
+  (cond ((> (node-g-cost node) limit) (values nil (node-g-cost node)))
+	((goal-test problem (node-state node)) (values node limit))
+	(t (let ((next infinity))
+	     (dolist (child (expand node problem) (values nil next))
+	       (multiple-value-bind (solution cost)
+		   (ch03-cost-limited-search problem child limit)
+		 (when solution (return (values solution cost)))
+		 (setf next (min next cost))))))))
+
+(defun ch03-iterative-lengthening-search (problem)
+  "Cost-limited searches with increasing limits: each new limit is the
+  smallest path cost that exceeded the previous one."
+  (setf (problem-iterative? problem) t)
+  (let ((limit 0))
+    (loop repeat 1000 do
+	  (multiple-value-bind (solution next)
+	      (ch03-cost-limited-search problem (create-start-node problem)
+					limit)
+	    (when solution (return solution))
+	    (when (>= next infinity) (return nil))
+	    (setf limit next)))))
+
+;;;; Romania: tracing A*, two friends, heuristics
+
+(defstructure (ch03-traced-romanian-problem (:include romanian-problem))
+  "Records the f cost of each expanded node, latest first."
+  (fs nil))
+
+(defmethod display-expand ((problem ch03-traced-romanian-problem) node)
+  (push (node-f-cost node) (ch03-traced-romanian-problem-fs problem)))
+
+(defun ch03-romania-cost (from to)
+  "The cost of the shortest road path, by uniform-cost graph search."
+  (ch03-cost (ch03-ucs-graph (make-romanian-problem :initial-state from
+						    :goal to))))
+
+(defun ch03-sld (from to)
+  "The straight-line distance between two cities of Romania."
+  (straight-distance (find-city from *romania-map*)
+		     (find-city to *romania-map*)))
+
+(defun ch03-road (from to)
+  (road-distance (find-city from *romania-map*) to))
+
+(defstructure (ch03-friends-problem (:include problem))
+  "Two friends on the Romania map move at the same time to neighboring
+  cities; a turn lasts as long as the longer of the two roads.  A state is
+  the list of their two cities, and the goal is to be in the same city.
+  The heuristic is FACTOR times the straight-line distance between them."
+  (factor 1/2))
+
+(defun ch03-neighbors (city)
+  (mapcar #'car (city-neighbors (find-city city *romania-map*))))
+
+(defmethod successors ((problem ch03-friends-problem) state)
+  (loop for i in (ch03-neighbors (first state))
+	append (loop for j in (ch03-neighbors (second state))
+		     collect (cons (list i j) (list i j)))))
+
+(defmethod edge-cost ((problem ch03-friends-problem) node action state)
+  (declare (ignore action))
+  (let ((from (node-state node)))
+    (max (ch03-road (first from) (first state))
+	 (ch03-road (second from) (second state)))))
+
+(defmethod goal-test ((problem ch03-friends-problem) state)
+  (eq (first state) (second state)))
+
+(defmethod h-cost ((problem ch03-friends-problem) state)
+  (* (ch03-friends-problem-factor problem)
+     (ch03-sld (first state) (second state))))
+
+;;;; Two knights on a 6x6 board (exercise 34)
+
+(defparameter *ch03-knight-moves*
+  '((1 2) (2 1) (2 -1) (1 -2) (-1 -2) (-2 -1) (-2 1) (-1 2)))
+
+(defun ch03-knight-steps (square)
+  "The squares of the 6x6 board a knight reaches from SQUARE."
+  (loop for (dx dy) in *ch03-knight-moves*
+	for x = (+ (first square) dx)
+	for y = (+ (second square) dy)
+	when (and (< -1 x 6) (< -1 y 6))
+	collect (list x y)))
+
+(defun ch03-knight-distances (goal)
+  "A table of the number of moves of a single knight to GOAL."
+  (let ((table (make-hash-table :test #'equal))
+	(frontier (list goal)))
+    (setf (gethash goal table) 0)
+    (loop for d from 1
+	  while frontier do
+	  (let ((next nil))
+	    (dolist (square frontier)
+	      (dolist (s (ch03-knight-steps square))
+		(unless (gethash s table)
+		  (setf (gethash s table) d)
+		  (push s next))))
+	    (setf frontier next)))
+    table))
+
+(defstructure (ch03-knights-problem (:include problem))
+  "Move two knights to their goal squares, moving one or both at each step,
+  never onto the same square.  H is the max of the single-knight distances."
+  (tables nil))
+
+(defmethod successors ((problem ch03-knights-problem) state)
+  (let ((result nil))
+    (dolist (a (cons (first state) (ch03-knight-steps (first state))))
+      (dolist (b (cons (second state) (ch03-knight-steps (second state))))
+	(unless (or (equal a b)
+		    (and (equal a (first state)) (equal b (second state))))
+	  (push (cons (list a b) (list a b)) result))))
+    result))
+
+(defmethod h-cost ((problem ch03-knights-problem) state)
+  (let ((tables (ch03-knights-problem-tables problem)))
+    (if tables
+	(max (gethash (first state) (first tables))
+	     (gethash (second state) (second tables)))
+      0)))
+
+;;;; TSP with the minimum-spanning-tree heuristic (exercise 38)
+
+(defun ch03-mst-weight (names map)
+  "The weight of a minimum spanning tree of the cities NAMES (Prim)."
+  (if (null names)
+      0
+    (let ((in (list (first names)))
+	  (out (rest names))
+	  (total 0))
+      (loop while out do
+	    (let ((best nil) (best-d nil))
+	      (dolist (a in)
+		(dolist (b out)
+		  (let ((d (road-distance (find-city a map) b)))
+		    (when (or (null best-d) (< d best-d))
+		      (setf best b best-d d)))))
+	      (incf total best-d)
+	      (push best in)
+	      (setf out (remove best out))))
+      total)))
+
+(defun ch03-mst-cities (state)
+  "The current city, the start and the cities left to visit."
+  (remove-duplicates (list* (tsp-city-name state) (tsp-start state)
+			    (tsp-to-visit state))))
+
+(defstructure (ch03-mst-tsp-problem (:include tsp-problem))
+  "The TSP with the MST heuristic.")
+
+(defmethod h-cost ((problem ch03-mst-tsp-problem) state)
+  (ch03-mst-weight (ch03-mst-cities state) (tsp-problem-map problem)))
+
+(defun ch03-make-mst-tsp (map)
+  (let ((p (make-tsp-problem :map map)))
+    (make-ch03-mst-tsp-problem :initial-state (problem-initial-state p)
+			       :map map)))
+
+(defun ch03-permutations (list)
+  (if (null list)
+      (list nil)
+    (loop for x in list
+	  append (mapcar #'(lambda (p) (cons x p))
+			 (ch03-permutations (remove x list))))))
+
+(defun ch03-best-tour-cost (map)
+  "The cost of the best tour from the first city, by enumeration."
+  (let ((start (city-name (first map))))
+    (loop for perm in (ch03-permutations (rest (mapcar #'city-name map)))
+	  minimize (let ((tour (append (list start) perm (list start))))
+		     (loop for (a b) on tour
+			   while b
+			   sum (road-distance (find-city a map) b))))))
+
+;;;; The 3x3 vacuum world (exercise 24)
+
+(defun ch03-vacuum-3x3 ()
+  "Dirt in the three top squares, the agent in the center."
+  (create-vacuum-problem
+   :initial-state (make-vacuum-state :orientation (@ 1 0)
+				     :dirt (list (@ 0 2) (@ 1 2) (@ 2 2))
+				     :m 3 :n 3 :on t :location (@ 1 1))))
+
+(defun ch03-vacuum-execute (state actions)
+  "The state reached by doing ACTIONS from STATE."
+  (dolist (action actions state)
+    (setf state (cdr (assoc action (vacuum-successors state) :test #'equal)))))
+
+;;;; Coloring the nine 3x3 sub-squares (exercise 4)
+
+(defstructure (ch03-coloring-problem (:include problem (initial-state nil)))
+  "Color the sub-squares 0..8 (row-major) one at a time.")
+
+(defmethod successors ((problem ch03-coloring-problem) state)
+  (if (< (length state) 9)
+      (list (cons 'red (append state '(red)))
+	    (cons 'blue (append state '(blue))))
+    nil))
+
+(defmethod goal-test ((problem ch03-coloring-problem) state)
+  (and (= (length state) 9)
+       (loop for i from 0 to 8
+	     always (loop for j from 0 to 8
+			  always (or (/= 1 (+ (abs (- (floor i 3) (floor j 3)))
+					      (abs (- (mod i 3) (mod j 3)))))
+				     (not (eq (nth i state) (nth j state))))))))
+
+(defun ch03-all-states (problem)
+  "Every state reachable from the initial state (a tree of states)."
+  (let ((states nil)
+	(frontier (list (problem-initial-state problem))))
+    (loop while frontier do
+	  (let ((state (pop frontier)))
+	    (push state states)
+	    (dolist (pair (successors problem state))
+	      (push (cdr pair) frontier))))
+    states))
+
+(defun ch03-checkerboards ()
+  (loop for (c1 c2) in '((red blue) (blue red))
+	collect (loop for i from 0 to 8
+		      collect (if (evenp (+ (floor i 3) (mod i 3))) c1 c2))))
+
+;;;; Tour neighbours and other small problems
+
+(defstructure (ch03-traced-grid-problem (:include grid-problem))
+  "Records the expanded states."
+  (expanded nil))
+
+(defmethod display-expand ((problem ch03-traced-grid-problem) node)
+  (push (node-state node) (ch03-traced-grid-problem-expanded problem)))
+
+(deftest exercises-ch03
+  "Test the exercises of chapter 3"
+
+  ;; 3-Solving-Problems-By-Searching/ex_4
+  "ch03-ex4: the uniform sub-square formulation has the two checkerboards"
+  ((remove-if-not #'(lambda (s) (goal-test (make-ch03-coloring-problem) s))
+		  (ch03-all-states (make-ch03-coloring-problem)))
+   (and (= (length *) 2)
+	(null (set-difference * (ch03-checkerboards) :test #'equal))))
+
+  ;; 3-Solving-Problems-By-Searching/ex_5
+  "ch03-ex5: two friends meeting on Romania: D/2 is admissible, 2D is not"
+  ((setq ch03-friends
+	 (mapcar #'(lambda (city)
+		     (let ((state (list 'Arad city)))
+		       (list state
+			     (ch03-cost (ch03-ucs-graph
+					 (make-ch03-friends-problem
+					  :initial-state state))))))
+		 (remove 'Arad (mapcar #'car *romania-map*)))))
+  ((every #'(lambda (entry)
+	      (and (second entry)
+		   (<= (/ (ch03-sld 'Arad (second (first entry))) 2)
+		       (second entry))))
+	  ch03-friends)
+   *)
+  ((some #'(lambda (entry)
+	     (> (* 2 (ch03-sld 'Arad (second (first entry)))) (second entry)))
+	 ch03-friends)
+   *)
+  ((every #'(lambda (state)
+	      (= (ch03-cost (A*-search (make-ch03-friends-problem
+					:initial-state state)))
+		 (ch03-cost (ch03-ucs-graph (make-ch03-friends-problem
+					     :initial-state state)))))
+	  '((Arad Bucharest) (Timisoara Neamt) (Oradea Eforie)))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_6
+  "ch03-ex6: the inversion parity decides reachability; 9!/2 states reachable"
+  ((setq ch03-reachable (ch03-reachable-8-puzzle-states)))
+  ((hash-table-count ch03-reachable) (= * (/ (* 9 8 7 6 5 4 3 2) 2)))
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 6))
+	  (loop for i from 1 to 50
+		for state = (apply #'8-puzzle-state (ch03-shuffle (iota 9)))
+		always (eq (ch03-same-parity-as-goal? state)
+			   (not (null (gethash state ch03-reachable))))))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_8
+  "ch03-ex8: the jugs 12, 8 and 3 measure out one gallon"
+  ((setq ch03-pour (make-pour-problem :initial-state '(0 0 0)
+				      :capacities '(12 8 3) :goals '(1))))
+  ((setq ch03-node (breadth-first-graph-search ch03-pour)) *)
+  ((member 1 (node-state ch03-node)) *)
+  ((ch03-legal-path? ch03-pour ch03-node) *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_9
+  "ch03-ex9: A* on the visibility graph of a polygon scene is optimal"
+  ((abs (- (ch03-cost (A*-search
+		       (make-path-planning-problem :scene *scene-4.17*)))
+	   (ch03-cost (ch03-ucs-graph
+		       (make-path-planning-problem :scene *scene-4.17*)))))
+   (< * 1e-6))
+
+  ;; 3-Solving-Problems-By-Searching/ex_11
+  "ch03-ex11: missionaries and cannibals in 11 safe crossings"
+  ((setq ch03-node (breadth-first-graph-search (make-cannibal-problem))))
+  ((node-depth ch03-node) 11)
+  ((every #'(lambda (s) (not (cannibals-can-eat? s))) (ch03-path ch03-node))
+   *)
+  ((node-depth (ch03-ucs-graph (make-cannibal-problem))) 11)
+
+  ;; 3-Solving-Problems-By-Searching/ex_17
+  "ch03-ex17: depth-first can expand fewer nodes than A*; h = 0 is admissible"
+  ((setq ch03-graph '((S (A . 1) (G . 10)) (A (B . 1) (G . 10)) (B) (G))))
+  ((let ((dfs (make-ch03-graph-problem :initial-state 'S :goal 'G
+				       :graph ch03-graph))
+	 (astar (make-ch03-graph-problem :initial-state 'S :goal 'G
+					 :graph ch03-graph)))
+     (list (ch03-cost (depth-first-search dfs)) (ch03-cost (A*-search astar))
+	   (problem-num-expanded dfs) (problem-num-expanded astar)))
+   (and (= (second *) 10) (< (third *) (fourth *))))
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 17))
+	  (every #'(lambda (s)
+		     (= (ch03-cost (A*-search (make-ch03-zero-8-puzzle
+					       :initial-state s)))
+			(ch03-cost (A*-search (make-8-puzzle-problem
+					       :initial-state s)))))
+		 (ch03-random-8-puzzles 3 10)))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_18
+  "ch03-ex18: the 2k/2k+1 state space with goal 11"
+  ((setq ch03-p (make-ch03-binary-problem)))
+  ((ch03-path (breadth-first-search ch03-p)) '(1 2 5 11))
+  ((reverse (ch03-binary-problem-visited ch03-p))
+   (equal * (iota 11 1)))
+  ((setq ch03-p (make-ch03-binary-problem)))
+  ((ch03-path (depth-limited-search ch03-p 3)) '(1 2 5 11))
+  ((reverse (ch03-binary-problem-visited ch03-p))
+   (equal * (ch03-dls-order 3 11)))
+  ((setq ch03-p (make-ch03-binary-problem)))
+  ((ch03-path (iterative-deepening-search ch03-p)) '(1 2 5 11))
+  ((reverse (ch03-binary-problem-visited ch03-p))
+   (equal * (loop for limit from 0 to 3
+		  append (ch03-dls-order limit 11))))
+  ((depth-limited-search (make-ch03-binary-problem) 2) :cut-off)
+
+  ;; 3-Solving-Problems-By-Searching/ex_21
+  "ch03-ex21: iterative lengthening search is optimal"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 21))
+	  (every #'(lambda (s)
+		     (= (ch03-cost (ch03-iterative-lengthening-search
+				    (make-8-puzzle-problem :initial-state s)))
+			(ch03-cost (uniform-cost-search
+				    (make-8-puzzle-problem :initial-state s)))))
+		 (ch03-random-8-puzzles 3 8)))
+   *)
+  ((every #'(lambda (map)
+	      (= (ch03-cost (ch03-iterative-lengthening-search
+			     (make-tsp-problem :map map)))
+		 (ch03-cost (uniform-cost-search (make-tsp-problem :map map)))
+		 (ch03-best-tour-cost map)))
+	  (loop repeat 3 collect (random-tsp-map :n-cities 5)))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_22
+  "ch03-ex22: on a chain, iterative deepening expands n(n+1)/2 nodes and"
+  "depth-first n"
+  ((every #'(lambda (n)
+	      (let ((dfs (make-ch03-chain-problem :goal n))
+		    (ids (make-ch03-chain-problem :goal n)))
+		(depth-first-search dfs)
+		(iterative-deepening-search ids)
+		(and (= (problem-num-expanded dfs) n)
+		     (= (problem-num-expanded ids) (/ (* n (+ n 1)) 2)))))
+	  '(1 5 10 20))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_24
+  "ch03-ex24: the 3x3 vacuum world with dirt on the top row"
+  ((setq ch03-node (A*-search (ch03-vacuum-3x3))) *)
+  ((ch03-cost ch03-node)
+   (= * (ch03-cost (ch03-ucs-graph (ch03-vacuum-3x3)))))
+  ((ch03-vacuum-execute (problem-initial-state (ch03-vacuum-3x3))
+			(solution-actions ch03-node))
+   (and (null (vacuum-state-dirt *)) (vacuum-goalp *)))
+
+  ;; 3-Solving-Problems-By-Searching/ex_26
+  "ch03-ex26: RBFS and A* find solutions of equal cost"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 26))
+	  (every #'(lambda (s)
+		     (= (ch03-cost (recursive-best-first-search
+				    (make-8-puzzle-problem :initial-state s)))
+			(ch03-cost (A*-search
+				    (make-8-puzzle-problem :initial-state s)))))
+		 (ch03-random-8-puzzles 5 14)))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_27
+  "ch03-ex27: A* from Lugoj to Bucharest"
+  ((setq ch03-p (make-ch03-traced-romanian-problem :initial-state 'Lugoj)))
+  ((ch03-cost (A*-search ch03-p))
+   (= * (ch03-cost (uniform-cost-search
+		    (make-romanian-problem :initial-state 'Lugoj)))))
+  ((apply #'<= (reverse (ch03-traced-romanian-problem-fs ch03-p))) *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_29
+  "ch03-ex29: with an admissible but inconsistent h, A* graph search"
+  "returns a costlier path than uniform-cost search"
+  ((setq ch03-graph '((S (A . 1) (C . 3)) (A (C . 1)) (C (G . 3)) (G))
+	 ch03-h '((S . 0) (A . 4) (C . 0) (G . 0))))
+  ((every #'(lambda (s)
+	      (<= (cdr (assoc s ch03-h))
+		  (ch03-cost (ch03-ucs-graph
+			      (make-ch03-graph-problem :initial-state s :goal 'G
+						       :graph ch03-graph)))))
+	  '(S A C G))
+   *)
+  ((> (cdr (assoc 'A ch03-h)) (+ 1 (cdr (assoc 'C ch03-h)))) *)
+  ((list (ch03-cost (ch03-a*-graph
+		     (make-ch03-graph-problem :initial-state 'S :goal 'G
+					      :graph ch03-graph :h ch03-h)))
+	 (ch03-cost (ch03-ucs-graph
+		     (make-ch03-graph-problem :initial-state 'S :goal 'G
+					      :graph ch03-graph))))
+   (> (first *) (second *)))
+
+  ;; 3-Solving-Problems-By-Searching/ex_31
+  "ch03-ex31: f = (2-w)g + wh is uniform-cost search at w=0 and A* at w=1"
+  ((flet ((weighted (w)
+	    (ch03-cost (best-first-search
+			(make-romanian-problem)
+			#'(lambda (n) (+ (* (- 2 w) (node-g-cost n))
+					 (* w (node-h-cost n))))))))
+     (list (weighted 0) (weighted 1)))
+   (equal * (list (ch03-cost (uniform-cost-search (make-romanian-problem)))
+		  (ch03-cost (A*-search (make-romanian-problem))))))
+
+  ;; 3-Solving-Problems-By-Searching/ex_32
+  "ch03-ex32: on an open grid, A* expands only the bounding rectangle"
+  ((setq ch03-p (make-ch03-traced-grid-problem :width 30 :height 30
+					      :initial-state '(10 10)
+					      :goal '(14 13))))
+  ((ch03-cost (A*-search ch03-p))
+   (= * (x+y-distance '(10 10) '(14 13))
+      (node-depth (breadth-first-graph-search
+		   (make-grid-problem :width 30 :height 30
+				      :initial-state '(10 10)
+				      :goal '(14 13))))))
+  ((every #'(lambda (s) (and (<= 10 (first s) 14) (<= 10 (second s) 13)))
+	  (ch03-traced-grid-problem-expanded ch03-p))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_34
+  "ch03-ex34: two knights, A* with the max of single-knight distances"
+  ((let* ((start '((0 0) (5 5)))
+	  (goal '((5 5) (0 0)))
+	  (tables (mapcar #'ch03-knight-distances goal)))
+     (list (ch03-cost (A*-search (make-ch03-knights-problem
+				  :initial-state start :goal goal
+				  :tables tables)))
+	   (node-depth (breadth-first-graph-search
+			(make-ch03-knights-problem :initial-state start
+						   :goal goal)))))
+   (= (first *) (second *)))
+
+  ;; 3-Solving-Problems-By-Searching/ex_35
+  "ch03-ex35: greedy best-first between Iasi and Fagaras: both directions"
+  "find the optimal cost, but from Iasi the search first goes astray (to"
+  "Neamt), while from Fagaras it expands only the nodes of the path."
+  ((setq ch03-if (make-romanian-problem :initial-state 'Iasi :goal 'Fagaras)
+	 ch03-fi (make-romanian-problem :initial-state 'Fagaras :goal 'Iasi)))
+  ((list (ch03-greedy-graph ch03-if) (ch03-greedy-graph ch03-fi))
+   (and (= (ch03-cost (first *)) (ch03-romania-cost 'Iasi 'Fagaras))
+	(= (ch03-cost (second *)) (ch03-romania-cost 'Fagaras 'Iasi))
+	(> (problem-num-expanded ch03-if) (node-depth (first *)))
+	(= (problem-num-expanded ch03-fi) (node-depth (second *)))))
+
+  ;; 3-Solving-Problems-By-Searching/ex_36
+  "ch03-ex36: A* with twice the Manhattan distance can be suboptimal"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 36))
+	  (setq ch03-pairs
+		(loop for i from 1 to 30
+		      for s = (random-8-puzzle-state 40)
+		      collect (list (ch03-cost (A*-search
+						(make-ch03-double-8-puzzle
+						 :initial-state s)))
+				    (ch03-cost (A*-search
+						(make-8-puzzle-problem
+						 :initial-state s))))))))
+  ((every #'(lambda (pair) (<= (second pair) (first pair) (* 2 (second pair))))
+	  ch03-pairs)
+   *)
+  ((some #'(lambda (pair) (> (first pair) (second pair))) ch03-pairs) *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_37
+  "ch03-ex37: the straight-line distance is consistent and admissible on"
+  "Romania; raising one value to the true cost makes it inconsistent"
+  ((setq ch03-cities (mapcar #'car *romania-map*)))
+  ((every #'(lambda (a)
+	      (every #'(lambda (b)
+			 (<= (ch03-sld a 'Bucharest)
+			     (+ (ch03-road a b) (ch03-sld b 'Bucharest))))
+		     (ch03-neighbors a)))
+	  ch03-cities)
+   *)
+  ((setq ch03-true (mapcar #'(lambda (c)
+			       (cons c (ch03-romania-cost c 'Bucharest)))
+			   ch03-cities)))
+  ((every #'(lambda (c) (<= (ch03-sld c 'Bucharest) (cdr (assoc c ch03-true))))
+	  ch03-cities)
+   *)
+  ((setq ch03-h (mapcar #'(lambda (c)
+			    (cons c (if (eq c 'Arad)
+					(cdr (assoc c ch03-true))
+				      (ch03-sld c 'Bucharest))))
+			ch03-cities)))
+  ((every #'(lambda (c) (<= (cdr (assoc c ch03-h)) (cdr (assoc c ch03-true))))
+	  ch03-cities)
+   *)
+  ((some #'(lambda (b) (> (cdr (assoc 'Arad ch03-h))
+			  (+ (ch03-road 'Arad b) (cdr (assoc b ch03-h)))))
+	 (ch03-neighbors 'Arad))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_38
+  "ch03-ex38: A* with the MST heuristic finds the best tour"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 38))
+	  (setq ch03-maps (loop repeat 3 collect (random-tsp-map :n-cities 5)))))
+  ((every #'(lambda (map)
+	      (= (ch03-cost (A*-search (ch03-make-mst-tsp map)))
+		 (ch03-best-tour-cost map)))
+	  ch03-maps)
+   *)
+  ((every #'(lambda (map)
+	      (let ((node (A*-search (ch03-make-mst-tsp map))))
+		(every #'(lambda (state)
+			   (let ((cities (ch03-mst-cities state)))
+			     (>= (+ (ch03-mst-weight cities map)
+				    (/ (length cities) 2))
+				 (straight-distance
+				  (find-city (tsp-city-name state) map)
+				  (find-city (tsp-start state) map)))))
+		       (ch03-path node))))
+	  ch03-maps)
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_39
+  "ch03-ex39: Gaschnig's heuristic lies between misplaced tiles and the cost"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 39))
+	  (every #'(lambda (s)
+		     (<= (misplaced-tiles s)
+			 (ch03-gaschnig s)
+			 (ch03-cost (A*-search (make-8-puzzle-problem
+						:initial-state s)))))
+		 (ch03-random-8-puzzles 10 20)))
+   *)
+  ((ch03-gaschnig *8-puzzle-goal*) 0)
+
+  ;; 3-Solving-Problems-By-Searching/ex_40
+  "ch03-ex40: every 8-puzzle heuristic gives the optimal cost; Manhattan"
+  "expands the fewest nodes"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 40))
+	  (setq ch03-runs
+		(mapcar #'(lambda (s)
+			    (mapcar #'(lambda (p)
+					(list (ch03-cost (A*-search p))
+					      (problem-num-expanded p)))
+				    (list (make-8-puzzle-problem :initial-state s)
+					  (make-ch03-misplaced-8-puzzle
+					   :initial-state s)
+					  (make-ch03-zero-8-puzzle
+					   :initial-state s))))
+			(ch03-random-8-puzzles 4 12)))))
+  ((every #'(lambda (run) (= (first (first run)) (first (second run))
+			     (first (third run))))
+	  ch03-runs)
+   *)
+  ((mapcar #'(lambda (i) (reduce #'+ ch03-runs
+				 :key #'(lambda (run) (second (nth i run)))))
+	   '(0 1 2))
+   (<= (first *) (second *) (third *)))
+  )

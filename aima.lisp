@@ -249,6 +249,18 @@
   ("perception" / "test-perception"
    ("algorithms" / "vision")))
 
+(def-aima-system exercises-ch02 (agents)
+  "Tests of the exercises of chapter 2"
+  ("agents" / "test-exercises-ch02"))
+
+(def-aima-system exercises-ch03 (search)
+  "Tests of the exercises of chapter 3"
+  ("search" / "test-exercises-ch03"))
+
+(def-aima-system exercises-ch04 (search)
+  "Tests of the exercises of chapter 4"
+  ("search" / "test-exercises-ch04"))
+
 (def-aima-system exercises-ch05 (search)
   "Tests of the exercises of chapter 5"
   ("search" / "test-exercises-ch05"))
@@ -259,7 +271,8 @@
 
 (def-aima-system exercises ()
   "Tests of the exercises of the book, one system per chapter"
-  exercises-ch05 exercises-ch06)
+  exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
+  exercises-ch06)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
