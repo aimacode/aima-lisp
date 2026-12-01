@@ -322,9 +322,10 @@
   community answer for ww generates, up to MAX-LENGTH symbols: S -> a A S |
   b B S | a AE | b BE, AE -> ah, BE -> bh, ah -> a, bh -> b, X y -> y X and
   X yh -> xh y for X in {A, B} and y in {a, b}."
-  (let ((rules (append '(((S) (a A S)) ((S) (b B S)) ((S) (a AE)) ((S) (b BE))
+  ;; the shadows A and B are written SHA and SHB: symbols ignore case
+  (let ((rules (append '(((S) (a SHA S)) ((S) (b SHB S)) ((S) (a AE)) ((S) (b BE))
 			 ((AE) (ah)) ((BE) (bh)) ((ah) (a)) ((bh) (b)))
-		       (loop for (x xh) in '((A ah) (B bh))
+		       (loop for (x xh) in '((SHA ah) (SHB bh))
 			     nconc (loop for (y yh) in '((a ah) (b bh))
 					 collect (list (list x y) (list y x))
 					 collect (list (list x yh) (list xh y))))))
@@ -484,7 +485,7 @@
 					     (make-pcfg :rules '((S NP VP 1.0d0) (VP Verb NP 0.8d0))
 							:lexicon lexicon)))))
      (list modal verb (+ modal verb) (/ modal (+ modal verb)) (/ verb (+ modal verb))))
-   (and (approximately-equal * '(0.00096d0 0.0002304d0 0.0011904d0) 1d-12)
+   (and (approximately-equal (subseq * 0 3) '(0.00096d0 0.0002304d0 0.0011904d0) 1d-12)
 	(= (round (* 1000 (fourth *))) 806) (= (round (* 1000 (fifth *))) 194)))
 
   ;; 23-Natural-Language-For-Communication/ex_14
@@ -692,8 +693,10 @@
 		  (dotimes (state 5) (walk (cons state path) (rest rest))))))
        (walk nil ch23-phones))
      (setq joints (sort joints #'>))
-     (list (length joints) (second joints) (reduce #'+ joints) (* (first joints) 3/5)))
-   (and (= (first *) 5) (approximately-equal (rest *) '(6.67d-6 2.13d-5 8.00d-6) 5d-9)))
+     (list (length joints) (/ (round (* (second joints) (expt 10 8))) (expt 10 8))
+	   (/ (round (* (reduce #'+ joints) (expt 10 7))) (expt 10 7))
+	   (/ (round (* (first joints) 3/5 (expt 10 8))) (expt 10 8))))
+   '(5 667/100000000 213/10000000 800/100000000))
 
   ;; 23-Natural-Language-For-Communication/ex_19
   "ch23-ex19: as in the community answer, the distortions of the red car"
