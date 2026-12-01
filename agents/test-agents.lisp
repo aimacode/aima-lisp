@@ -153,4 +153,33 @@
      (list (free-loc? (@ 1 1) env)
 	   (get-percept env (first (environment-agents env)))))
    '(nil (nil nil home)))
+  "On a clean square the reflex agents move instead of sucking, and with"
+  "both squares clean they earn 2 points per step; a random program with no"
+  "actions gives no action."
+  ((funcall (agent-program (make-table-driven-vacuum-agent)) '(A clean)) 'right)
+  ((funcall (agent-program (make-reactive-vacuum-agent)) '(nil nil nil))
+   (not (eq * 'suck)))
+  ((let ((env (make-two-square-vacuum-world
+	       :stream nil :max-steps 4 :aspec '(table-driven-vacuum-agent)
+	       :status (list (cons 'A 'clean) (cons 'B 'clean)) :location 'A)))
+     (run-environment env)
+     (list (agent-score (first (environment-agents env)))
+	   (two-square-vacuum-clean? env)))
+   '(8 t))
+  ((funcall (make-random-agent-program nil) '(A dirty)) nil)
+  "A grid world without agents, or whose only agent shuts off at once, ends"
+  "after the first step."
+  ((let ((env (make-vacuum-world :size (@ 4 4) :cspec nil :stream nil
+				 :aspec nil)))
+     (run-environment env)
+     (list (environment-step env) (termination? env)))
+   '(1 t))
+  ((let ((env (make-vacuum-world :size (@ 4 4) :cspec nil :stream nil
+				 :aspec '(reactive-vacuum-agent))))
+     (initialize env)
+     (setf (agent-program (first (environment-agents env)))
+	   #'(lambda (percept) (declare (ignore percept)) 'shut-off))
+     (run-environment env)
+     (list (environment-step env) (termination? env)))
+   '(1 t))
   )
