@@ -569,4 +569,15 @@
 	       :test #'equal))
    (< (abs (- * 0.86)) 0.005))
   ((wumpus-choose-risk prob-wumpus '((2 2) (3 1))) '(3 1))
+  "Symbolic differentiation: DIFF applies the rules, SIMP simplifies once,"
+  "D does both"
+  ((diff '(* x x) 'x) '(+ (* x 1) (* x 1)))
+  ((d '(- (* x x) x) 'x) '(- (* 2 x) 1))
+  ((d '(* 3 x) 'y) 0)
+  ((d '(log x) 'x) '(/ 1 x))
+  ((simp '(+ (- y) y)) 0)
+  ((simp '(- (- y))) 'y)
+  ((simp '(/ y 0)) 'undefined)
+  ((simp '(^ (* y 1) 1)) 'y)
+  ((expr-value (d '(^ x 3) 'x) '((x . 2))) 12)
   )

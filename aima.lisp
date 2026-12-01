@@ -182,7 +182,7 @@
    ("logic" / "test-logic"
     ("algorithms" / "tell-ask" "unify" "normal" "prop" "horn" "fol" "infix"
      "pl-inference" "dpll" "walksat" "cdcl" "satplan" "unify-mm" "fol-fc"
-     "fol-resolution")
+     "fol-resolution" "diff")
     ("environments" / "shopping")
     ("domains" / "map-coloring-sat")
     ("agents" / "hybrid-wumpus-agent" "kb-agent" "one-cnf-wumpus-agent"

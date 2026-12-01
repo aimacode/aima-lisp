@@ -386,11 +386,24 @@
    t)
 
   ;; 9-Inference-In-First-Order-Logic/ex_21
-  "ch09-ex21: demodulation rewrites x+0 to x (the derivative part is not"
-  "tested)"
+  "ch09-ex21: symbolic differentiation, and demodulation rewrites x+0 to x"
   ((demodulate '(= (Plus $x 0) $x) '(P (Plus (Plus A 0) 0))) '(P A))
-  "As in the community answer (the symbolic derivatives of the answer are"
-  "not tested: this code has no differentiation)"
+  "As in the community answer: the derivatives, and on several functions"
+  "the derivative agrees with a central difference"
+  ((mapcar #'(lambda (f) (d f 'x))
+	   '((- (* x x) x) (+ (^ x 3) (* 2 x)) (^ x x) (log (* x x))))
+   '((- (* 2 x) 1) (+ (* 3 (^ x 2)) 2) (+ (* x (^ x (- x 1))) (* (^ x x) (log x)))
+     (/ (* 2 x) (^ x 2))))
+  ((loop for f in '((- (* x x) x) (+ (^ x 3) (* 2 x)) (/ (+ x 1) (* x x)) (log (* x x)) (^ x x)
+		    (- x (- x)) (/ (* x 2) (- (* x 2))) (/ (^ x 2) x))
+	 always (loop for point in '(0.7d0 1.3d0 2.5d0)
+		      always (let ((h 1d-6))
+			       (< (abs (- (expr-value (d f 'x) (list (cons 'x point)))
+					  (/ (- (expr-value f (list (cons 'x (+ point h))))
+						(expr-value f (list (cons 'x (- point h)))))
+					     (* 2 h))))
+				  1d-4))))
+   t)
 
   ;; 9-Inference-In-First-Order-Logic/ex_22
   "ch09-ex22: Solve returns a path of successors that ends in a goal"
