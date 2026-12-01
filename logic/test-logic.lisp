@@ -222,6 +222,13 @@
 			      (at (3 3) pit) (at (4 4) pit) (at (2 3) gold)))))
   ((run-environment wumpus-env))
   ((agent-score (first (environment-agents wumpus-env))) (> * 900))
+  "With the gold in [1,1] the agent grabs it and climbs out at once."
+  ((let ((env (make-wumpus-world
+	       :stream nil :max-steps 20 :aspec '(hybrid-wumpus-agent)
+	       :bspec '((at edge wall) (at (4 4) wumpus) (at (1 1) gold)))))
+     (run-environment env)
+     (list (environment-step env) (agent-score (first (environment-agents env)))))
+   '(2 998))
 
   "First-order forward chaining [Fig. 9.3] on the crime KB."
   ((setf crime-kb (make-fol-definite-kb)))
@@ -411,6 +418,34 @@
   ((satplan 'A transition0 'A 2) nil)
   ((satplan 'A transition0 'A 0) nil)
   ((satplan 'A transition0 'B 0) :fail)
+  "Edge cases of the solvers: no clause, one symbol, two tied symbols."
+  ((mapcar #'(lambda (h) (multiple-value-list (funcall h nil nil)))
+	   (list #'moms #'momsf #'posit #'zm #'dlis #'dlcs #'jw #'jw2))
+   (every #'(lambda (choice) (null (first choice))) *))
+  ((mapcar #'(lambda (h) (funcall h '(P) '((P))))
+	   (list #'moms #'momsf #'posit #'zm #'dlis #'dlcs #'jw #'jw2))
+   '(P P P P P P P P))
+  ((mapcar #'(lambda (h) (funcall h '(P Q) '((P Q))))
+	   (list #'moms #'momsf #'posit #'zm #'dlis #'dlcs #'jw #'jw2))
+   '(P P P P P P P P))
+  ((mapcar #'(lambda (r) (cdcl-satisfiable 'true :restart-strategy r))
+	   (list #'no-restart #'luby #'glucose))
+   '(t t t))
+  ((cdcl-satisfiable 'false) nil)
+  "WalkSAT with only random moves (P = 1) or only greedy ones (P = 0)."
+  ((walksat '("A ^ B" "A | C") :p 0) (pl-satisfies-p * "A ^ B"))
+  ((walksat '("A ^ B" "A | C") :p 1) (pl-satisfies-p * "A ^ B"))
+  "A sentence in CNF is left as it is; any name is a propositional symbol."
+  ((->cnf '(and (or P Q) (not R))) '(and (or P Q) (not R)))
+  ((->prefix "P ^ Zork") '(and P Zork))
+  "Map coloring with one region, and with no region at all."
+  ((dpll-satisfiable (make-map-coloring-sat '(R) "T: ")) '((T_R . t)))
+  ((dpll-satisfiable (make-map-coloring-sat '(R G) nil)) t)
+  "A KB agent whose KB has no rule for the percept has no action."
+  ((let ((kb (make-horn-kb)))
+     (tell kb '(=> (Percept Dirty $t) (Action Suck $t)))
+     (funcall (make-kb-agent-program kb) 'Unknown))
+   nil)
   ((dpll-satisfiable (make-map-coloring-sat '(R) *australia-neighbors*)) nil)
   "Edge cases of unification and substitution."
   ((unify '$x '$x) +no-bindings+)
@@ -429,6 +464,23 @@
   ((demodulate "Equal(F(x),G(x))" "P(A)") '(P A))
   ((paramodulate "P(A)" "Q(A)") nil)
   ((fol-subsumes? nil '((P A))) t)
+  "A query that is a fact of the KB, a query no rule concludes, a variable"
+  "with no binding, an inconsistent KB (it entails anything), and clauses"
+  "that subsume each other."
+  ((let ((kb (make-fol-definite-kb)))
+     (tell kb "P(A)")
+     (fol-fc-ask kb "P(A)"))
+   +no-bindings+)
+  ((let ((kb (make-horn-kb)))
+     (tell kb '(P A))
+     (ask-patterns kb '(Q $x) '$x))
+   nil)
+  ((subst-bindings (unify '(P $x) '(P A)) '(Q $y)) '(Q $y))
+  ((fol-resolution '("P(A)" "~P(A)") "Q(B)") t)
+  ((fol-resolution '("P(A)") "Q(B)") nil)
+  ((fol-subsumes? '((P $x)) '((P A))) t)
+  ((list (fol-subsumes? '((P $x)) '((P $y))) (fol-subsumes? '((P $y)) '((P $x))))
+   '(t t))
   ((prolog-append-solutions nil nil (make-prolog-var)) '((nil nil nil)))
   "Backward chaining on AND and OR goals solves each goal once."
   ((let ((n 0) (kb (make-horn-kb)))
