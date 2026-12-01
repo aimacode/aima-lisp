@@ -172,7 +172,8 @@
    ("domains" / "cannibals" "ttt" "cognac" "nqueens" "path-planning" 
     "puzzle8" "route-finding" "tsp" "vacuum"
     "map-coloring" "crossword" "kakuro" "cryptarithmetic"
-    "erratic-vacuum" "pour" "grid-problem" "peak-finding" "sudoku" "zebra")
+    "erratic-vacuum" "pour" "grid-problem" "peak-finding" "sudoku" "zebra"
+    "polygon-world" "sliding-manipulators")
    ("agents" / "ps-agents" "ttt-agent"
     "online-agents" "mcts-agent")))
 
@@ -184,7 +185,8 @@
      "fol-resolution")
     ("environments" / "shopping")
     ("domains" / "map-coloring-sat")
-    ("agents" / "hybrid-wumpus-agent" "kb-agent")))
+    ("agents" / "hybrid-wumpus-agent" "kb-agent" "one-cnf-wumpus-agent"
+     "probabilistic-wumpus-agent")))
 
 (def-aima-system planning (search logic)
   "Code from Part IV: Planning and Acting"
@@ -293,7 +295,7 @@
   "Tests of the exercises of chapter 12"
   ("logic" / "test-exercises-ch12"))
 
-(def-aima-system exercises-ch13 (uncertainty learning)
+(def-aima-system exercises-ch13 (uncertainty learning logic)
   "Tests of the exercises of chapter 13"
   ("uncertainty" / "test-exercises-ch13"))
 
