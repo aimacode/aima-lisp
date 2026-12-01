@@ -103,8 +103,10 @@
 	  p))
 
 (defun skolem-constant (name)
-  "Return a unique skolem constant, a symbol starting with '$'."
-  (intern (format nil "$~A_~D" name (incf *new-variable-counter*))))
+  "Return a unique skolem constant, a symbol such as SK_Y_3.  It must not
+  start with '$', or VARIABLE? would take it for a variable."
+  (intern (format nil "SK_~A_~D" (string-left-trim "$" (symbol-name name))
+		  (incf *new-variable-counter*))))
 
 (defun renaming? (p q &optional (bindings +no-bindings+))
   "Are p and q renamings of each other? (That is, expressions that differ
