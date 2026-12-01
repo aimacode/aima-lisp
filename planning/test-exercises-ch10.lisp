@@ -229,6 +229,31 @@
   '((A (Left . A) (Right . B)) (B (Left . A) (Right . C))
     (C (Left . B) (Right . C))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch10-small-shakey-problem ()
+  "The world of the community answer of exercise 10.5: Box2 and Shakey at
+  L1 in room R1, the door D12 in both rooms, L2 in room R2."
+  (make-planning-problem
+   :initial '((At Shakey L1) (At Box2 L1) (In L1 R1) (In D12 R1) (In D12 R2)
+	      (In L2 R2) (Box Box2) (On Shakey Floor))
+   :goal '((At Box2 L2))
+   :schemas (subseq (planning-problem-schemas (ch10-shakey-problem)) 0 2)))
+
+(defun ch10-blocks-subplan (state goal)
+  "A shortest plan for GOAL from STATE in the blocks world, and the state
+  it reaches."
+  (let* ((problem (ch10-blocks-subproblem state goal))
+	 (plan (forward-planning problem)))
+    (values plan (planning-result problem state plan))))
+
+(defun ch10-positive-literal-counts (graph)
+  "The number of positive literals of each level of GRAPH."
+  (map 'list #'(lambda (level)
+		 (count-if-not #'planning-negative-p
+			       (graphplan-level-literals level)))
+       (graphplan-graph-levels graph)))
+
 (deftest exercises-ch10
   "Test the exercises of chapter 10"
 
@@ -241,6 +266,11 @@
 	  ch10-robot-states)
    t)
   ((planning-goal-test ch10-robot (car (last ch10-robot-states))) *)
+  "As in the community answer: one object at a time, so three trips"
+  ((sort (mapcar #'(lambda (a) (symbol-name (first a)))
+		 (forward-planning (ch10-robot-problem)))
+	 #'string<)
+   '("DROP" "DROP" "GO" "GO" "GO" "PICK" "PICK"))
 
   ;; 10-Classical-Planning/ex_3
   "ch10-ex03: the applicable Fly actions are those the At facts allow"
@@ -268,11 +298,33 @@
      (and expected
 	  (null (set-exclusive-or applicable expected :test #'equal))))
    *)
+  "As in the community answer: two flights, and two more with from = to"
+  ((let* ((ac (make-air-cargo-problem))
+	  (p (make-planning-problem :initial ch10-fly-state
+				    :goal (planning-problem-goal ac)
+				    :schemas (planning-problem-schemas ac)))
+	  (state (planning-canonical ch10-fly-state)))
+     (mapcar #'action-schema-name
+	     (remove-if-not #'(lambda (a)
+				(and (eq (first (action-schema-name a)) 'Fly)
+				     (planning-applicable-p a state)))
+			    (planning-ground-actions p))))
+   (null (set-exclusive-or * '((Fly P1 JFK SFO) (Fly P2 SFO JFK) (Fly P1 JFK JFK)
+			       (Fly P2 SFO SFO))
+			   :test #'equal)))
 
   ;; 10-Classical-Planning/ex_4
   "ch10-ex04: the monkey's plan makes it hold the bananas"
   ((setf ch10-monkey (ch10-monkey-problem)))
   ((planning-plan-works-p ch10-monkey (forward-planning ch10-monkey)) t)
+  "As in the community answer: grab the bananas and leave the box where it"
+  "was"
+  ((forward-planning (make-planning-problem
+		      :initial (planning-problem-initial ch10-monkey)
+		      :goal '((Holds Monkey Bananas) (At Box C))
+		      :schemas (planning-problem-schemas ch10-monkey)))
+   '((Go A C) (Push Box C B) (ClimbUp Box B) (Grasp Bananas B High)
+     (ClimbDown Box) (Push Box B C)))
 
   ;; 10-Classical-Planning/ex_5
   "ch10-ex05: Shakey's plan puts Box2 in Room2, every step applicable"
@@ -286,6 +338,9 @@
 		    (member (list 'In (third atom) 'Room2) final :test #'equal)))
 	   final))
    *)
+  "In the world of the community answer the plan is the one of the answer"
+  ((forward-planning (ch10-small-shakey-problem))
+   '((Push Box2 L1 D12 R1) (Push Box2 D12 L2 R2)))
 
   ;; 10-Classical-Planning/ex_8
   "ch10-ex08: the planners solve the Sussman anomaly; plans for the two"
@@ -305,6 +360,22 @@
     (ch10-noninterleaved-final-state '((On B C)) '((On A B)))
     '((On A B) (On B C)))
    nil)
+  "As in the community answer: the three-step plan, and the subplans of"
+  "the noninterleaved planner"
+  ((forward-planning (make-blocks-world-problem))
+   '((MoveToTable C A) (Move B Table C) (Move A Table B)))
+  ((mapcar #'(lambda (goals)
+	       (let ((state (planning-canonical
+			     (planning-problem-initial (make-blocks-world-problem)))))
+		 (mapcar #'(lambda (goal)
+			     (multiple-value-bind (plan next)
+				 (ch10-blocks-subplan state goal)
+			       (setf state next)
+			       plan))
+			 goals)))
+	   '((((On A B)) ((On B C))) (((On B C)) ((On A B)))))
+   '((((MoveToTable C A) (Move A Table B)) ((MoveToTable A B) (Move B Table C)))
+     (((Move B Table C)) ((MoveToTable B C) (MoveToTable C A) (Move A Table B)))))
 
   ;; 10-Classical-Planning/ex_10
   "ch10-ex10: the planning graph of the air cargo problem: S0 is the"
@@ -334,12 +405,34 @@
 		ok))
 	  ch10-levels)
    t)
+  "As in the community answer: the positive literals of S0, S1 and S2, 10,"
+  "14 and 16 (the answer also counts the negative literals, which this"
+  "planning graph represents differently, and the actions, among which"
+  "this air cargo problem has the flights from an airport to itself), and"
+  "the goal first in S3"
+  ((ch10-positive-literal-counts ch10-graph) '(10 14 16))
+  ((list (ch10-literal-level ch10-graph '(At C1 JFK))
+	 (ch10-literal-level ch10-graph '(At C2 SFO))
+	 (ch10-literal-level (graphplan-expand ch10-graph) '(At C1 JFK))
+	 (ch10-literal-level ch10-graph '(At C2 SFO)))
+   '(nil nil 3 3))
 
   ;; 10-Classical-Planning/ex_11
   "ch10-ex11: atoms missing from the leveled-off graph are unreachable, and"
   "the level of the others is at most their optimal plan length"
   ((ch10-levels-bound-plans-p (make-spare-tire-problem)) t)
   ((ch10-levels-bound-plans-p (make-have-cake-problem)) t)
+  "As in the community answer: Have(Cake), Eaten(Cake) and ~Have(Cake) in"
+  "the leveled-off graph, and one action to eat the cake"
+  ((let* ((graph (ch10-leveled-off-graph (make-have-cake-problem)))
+	  (levels (graphplan-graph-levels graph))
+	  (final (graphplan-level-literals (aref levels (- (length levels) 1)))))
+     (list (remove-if #'planning-negative-p final)
+	   (not (null (member '(not (Have Cake)) final :test #'equal)))))
+   (and (null (set-exclusive-or (first *) '((Have Cake) (Eaten Cake))
+				:test #'equal))
+	(second *)))
+  ((ch10-bfs-plan-length (make-have-cake-problem) '((Eaten Cake))) 1)
 
   ;; 10-Classical-Planning/ex_16
   "ch10-ex16: an illegal Shoot leaves the arrow and the wumpus as they were"
@@ -355,6 +448,14 @@
 		       HaveArrow0 Shoot0 WumpusAlive0)
 		  (not WumpusAlive1)))
    'valid)
+  "As in the community answer: with the arrow the same axioms kill the"
+  "wumpus"
+  ((validity '(=> (and (<=> HaveArrow1 (and HaveArrow0 (not Shoot0)))
+		       (<=> WumpusAlive1
+			    (and WumpusAlive0 (not (and Shoot0 HaveArrow0))))
+		       HaveArrow0 Shoot0 WumpusAlive0)
+		  (and (not HaveArrow1) (not WumpusAlive1))))
+   'valid)
 
   ;; 10-Classical-Planning/ex_18
   "ch10-ex18: one SAT call with the goal at some step up to T-max"
@@ -362,4 +463,7 @@
   ((length ch10-sat-plan) 4)
   ((member 'C (ch10-run-transitions *ch10-line* 'A ch10-sat-plan)) *)
   ((ch10-sat-plan-disjunctive *ch10-line* 'A 'C 1) nil)
+  "As in the community answer: with T_max = 2 the plan is Right, Right"
+  ((ch10-sat-plan-disjunctive *ch10-line* 'A 'C 2) '(Right Right))
   )
+
