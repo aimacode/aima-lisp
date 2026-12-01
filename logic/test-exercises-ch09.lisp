@@ -234,6 +234,12 @@
 ;;; records the goals of each call of FOL-BC-AND with bindings and goals, up
 ;;; to the first answer.
 
+(defun ch09-flat-conjuncts (sentence)
+  "The conjuncts of SENTENCE, nested conjunctions flattened, in order."
+  (if (eq (op sentence) 'and)
+      (mapcan #'(lambda (s) (copy-list (ch09-flat-conjuncts s))) (args sentence))
+    (list sentence)))
+
 (defun ch09-traced-bc (clauses query)
   "The list of the goal lists of the calls, after substitution, with the
   variables of the rules written _."
@@ -248,7 +254,7 @@
 	       (dolist (clause clauses)
 		 (let* ((c (rename-variables clause))
 			(rule-p (eq (op c) '=>)))
-		   (bc-and (if rule-p (conjuncts (arg1 c)) nil)
+		   (bc-and (if rule-p (ch09-flat-conjuncts (arg1 c)) nil)
 			   (unify (if rule-p (arg2 c) c) goal b)
 			   fn))))
 	     (bc-and (goals b fn)
