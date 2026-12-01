@@ -325,6 +325,47 @@
 	      until (dls '(0 0) depth (list '(0 0))))))
     (nreverse actions)))
 
+;;; Exercise 4.12: the world of exercise 3.9, with the goal in the top
+;;; right corner, run until the agent has reached the goal EPISODES times.
+
+(defparameter *ch04-polygons*
+  '(((2 1) (4 1) (4 4) (2 4)) ((5 2) (7 3) (6 6)) ((1 5) (3 5) (3 7) (1 7))))
+
+(defparameter *ch04-polygon-goal* '(8 7))
+
+(defun ch04-navigate (error-rate recovery seed &key (episodes 20)
+				 (max-steps 1000))
+  "Run the polygon navigation agent; return the world and the agent."
+  #+sbcl (setf *random-state* (sb-ext:seed-random-state seed))
+  #-sbcl seed
+  (let* ((agent (make-polygon-navigation-agent
+		 :polygons *ch04-polygons* :goal *ch04-polygon-goal*
+		 :recovery recovery))
+	 (world (make-polygon-world
+		 :polygons *ch04-polygons* :goal *ch04-polygon-goal*
+		 :error-rate error-rate :agents (list agent)
+		 :episodes episodes :max-steps max-steps)))
+    (run-environment world)
+    (values world agent)))
+
+(defun ch04-score-consistent-p (world)
+  "Is the score 1000 per goal minus the distance travelled?"
+  (< (abs (- (polygon-world-score world)
+	     (- (* 1000 (polygon-world-goals-reached world))
+		(polygon-world-distance world))))
+     1d-6))
+
+(defun ch04-episodes-with-errors (agent n)
+  "The number of episodes in which the agent recovered from at least N
+  motion errors."
+  (let ((errors 0) (episodes 0))
+    (dolist (message (reverse (polygon-navigation-agent-messages agent))
+		     episodes)
+      (cond ((equal message "motion error") (incf errors))
+	    ((equal message "at the goal")
+	     (when (>= errors n) (incf episodes))
+	     (setf errors 0))))))
+
 (deftest exercises-ch04
   "Test the exercises of chapter 4"
 
@@ -447,6 +488,52 @@
   ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 6))
 	  (multiple-value-list (ch04-run-policy ch04-slippery ch04-policy)))
    (and (goal-test ch04-slippery (first *)) (>= (second *) 3)))
+
+  ;; 4-Beyond-Classical-Search/ex_12
+  "ch04-ex12: the problem-solving agent in the polygon world reaches the goal"
+  "after every teleport; without errors each run is a shortest path, and"
+  "with motion errors every recovery scheme still reaches the goal"
+  ((loop for seed from 1 to 3
+	 always (multiple-value-bind (world agent) (ch04-navigate 0 'replan seed)
+		  (declare (ignore agent))
+		  (and (= (polygon-world-goals-reached world) 20)
+		       (= (length (polygon-world-runs world)) 20)
+		       (ch04-score-consistent-p world)
+		       (every #'(lambda (run)
+				  (destructuring-bind (start . travelled) run
+				    (and (< (abs (- travelled
+						    (node-g-cost
+						     (A*-search
+						      (make-polygon-navigation-problem
+						       start *ch04-polygon-goal*
+						       *ch04-polygons*)))))
+					    1d-6)
+					 (>= travelled
+					     (- (polygon-distance
+						 start (polygon-point
+							*ch04-polygon-goal*))
+						1d-9)))))
+			      (polygon-world-runs world)))))
+   t)
+  ((setq ch04-totals
+	 (loop for recovery in '(back route replan)
+	       collect
+	       (let ((total 0) (two-errors 0) (ok t))
+		 (loop for seed from 0 below 6
+		       do (multiple-value-bind (world agent)
+			      (ch04-navigate 0.3 recovery seed)
+			    (unless (and (= (polygon-world-goals-reached world) 20)
+					 (ch04-score-consistent-p world))
+			      (setf ok nil))
+			    (incf total (polygon-world-distance world))
+			    (incf two-errors (ch04-episodes-with-errors agent 2))))
+		 (list recovery ok two-errors total)))))
+  "Every scheme reaches the goal 20 times on every seed, overcoming two"
+  "motion errors in some run:"
+  ((every #'(lambda (r) (and (second r) (> (third r) 0))) ch04-totals) t)
+  "Going back to where the error happened costs more than replanning:"
+  ((< (fourth (assoc 'replan ch04-totals)) (fourth (assoc 'back ch04-totals)))
+   t)
 
   ;; 4-Beyond-Classical-Search/ex_15
   "ch04-ex15: hill climbing stops in the pocket, LRTA* gets round it"
