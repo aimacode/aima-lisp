@@ -453,6 +453,58 @@
 					collect (subseq m 0 k)))
 		     :test #'equal))
 
+;;; The DPLL of Fig. 7.17 as in aima-python, which records each call: pure
+;;; symbols first, then unit clauses (searched among all the clauses), then
+;;; the first symbol, true before false.
+
+(defun ch07-traced-dpll (clauses symbols)
+  "The model found, and the list of the models of the calls, each written
+  as the symbols in alphabetical order, with ~ before a false one."
+  (let ((calls nil))
+    (labels ((value (literal model)
+	       (let ((pair (assoc (pl-literal-atom literal) model)))
+		 (cond ((null pair) :unknown)
+		       ((pl-negative-literal-p literal) (not (cdr pair)))
+		       (t (cdr pair)))))
+	     (clause-value (clause model)
+	       (let ((result nil))
+		 (dolist (l clause result)
+		   (let ((v (value l model)))
+		     (cond ((eq v t) (return t))
+			   ((eq v :unknown) (setf result :unknown)))))))
+	     (render (model)
+	       (apply #'concatenate 'string
+		      (mapcar #'(lambda (pair) (format nil "~:[~~~;~]~A" (cdr pair) (car pair)))
+			      (sort (copy-list model) #'string< :key #'(lambda (pair) (symbol-name (car pair)))))))
+	     (dpll (symbols model)
+	       (push (render model) calls)
+	       (let ((unknown nil))
+		 (dolist (c clauses)
+		   (let ((v (clause-value c model)))
+		     (cond ((null v) (return-from dpll nil))
+			   ((eq v :unknown) (push c unknown)))))
+		 (when (null unknown) (return-from dpll model))
+		 (dolist (s symbols)
+		   (let ((pos (some #'(lambda (c) (member s c)) unknown))
+			 (neg (some #'(lambda (c) (member (list 'not s) c :test #'equal)) unknown)))
+		     (unless (eq (not pos) (not neg))
+		       (return-from dpll (dpll (remove s symbols) (acons s (if pos t nil) model))))))
+		 (dolist (c clauses)
+		   (let ((p nil) (val nil) (unit t))
+		     (dolist (l c)
+		       (let ((pair (assoc (pl-literal-atom l) model)))
+			 (cond (pair (when (eq (cdr pair) (not (pl-negative-literal-p l)))
+				       (setf unit nil) (return)))
+			       (p (setf unit nil) (return))
+			       (t (setf p (pl-literal-atom l) val (not (pl-negative-literal-p l)))))))
+		     (when (and unit p)
+		       (return-from dpll (dpll (remove p symbols) (acons p val model))))))
+		 (let ((p (first symbols)))
+		   (or (dpll (rest symbols) (acons p t model))
+		       (dpll (rest symbols) (acons p nil model)))))))
+      (let ((model (dpll symbols nil)))
+	(values model (reverse calls))))))
+
 (deftest exercises-ch07
   "Test the exercises of chapter 7"
 
@@ -787,6 +839,16 @@
   ;; 7-Logical-Agents/ex_26
   "ch07-ex26: ->CNF of S1-S6 is equivalent, and DPLL's model satisfies them"
   ((ch07-cnf-and-dpll-agree *ch07-s1-s6-26*) *)
+  "As in the community answer: the calls of DPLL, branching on the symbols"
+  "in alphabetical order, on the clauses of S1-S6 in the order of the CNF"
+  "of aima-python, and the model it finds"
+  ((multiple-value-list
+    (ch07-traced-dpll '(((not C) A) ((not E) A) (C E (not A)) (D (not E)) ((not C) (not B) (not F))
+			(C (not E)) (F (not C)) (B (not C)))
+		      '(A B C D E F)))
+   (and (equal (second *) '("" "D" "AD" "ABD" "ABCD" "ABCD~F" "AB~CD" "AB~CDE" "A~BD" "A~BDF"
+			    "A~B~CDF" "A~B~CDEF" "~AD" "~AD~E" "~A~CD~E"))
+	(null (set-exclusive-or (first *) '((A) (C) (D . t) (E)) :test #'equal))))
   "The model of the community answer, A, C, E false and D true, satisfies"
   "S1-S6 whatever B and F"
   ((every #'(lambda (b)
