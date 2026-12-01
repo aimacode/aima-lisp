@@ -18,8 +18,18 @@
   (cdr (assoc e (hmm-sensor hmm) :test #'equal)))
 
 (defun hmm-predict (hmm f)
-  "The one-step prediction of the state distribution F: sum_i f_i T[i][j]."
-  (matrix-vector-multiply (transpose (hmm-transition hmm)) f))
+  "The one-step prediction of the state distribution F: sum_i f_i T[i][j].
+  The sums are those of the product of F with the columns of T, taken row
+  by row, so that a model with many states needs no transposed copy of T;
+  the rows of the states with f_i = 0 add nothing and are skipped."
+  (let ((g (make-array (length f) :initial-element 0)))
+    (loop for fi in f
+          for row in (hmm-transition hmm)
+          unless (zerop fi)
+            do (loop for tij in row
+                     for j from 0
+                     do (incf (aref g j) (* fi tij))))
+    (coerce g 'list)))
 
 (defun hmm-forward (hmm f e)
   "The forward message after evidence E, given the previous message F."
@@ -89,28 +99,106 @@
   "The most likely sequence of states for the evidence list EV, by the
   Viterbi algorithm (Section 14.2.3).  The second value is the list of
   the probabilities of the most likely path that ends at each step (the
-  first one normalized, as in the forward message)."
+  first one normalized, as in the forward message).  Ties go to the
+  predecessor with the smallest index; only the transitions of nonzero
+  probability are visited, so that a model with many states and few
+  moves from each runs in time linear in the number of transitions."
   (let* ((n (length (hmm-prior hmm)))
-         (tt (hmm-transition hmm))
+         (tt (make-array (list n n) :initial-contents (hmm-transition hmm)))
+         ;; the predecessors i > 0 of each state j, with T[i][j] > 0
+         (predecessors (make-array n :initial-element nil))
          (m (hmm-forward hmm (hmm-prior hmm) (first ev)))
          (ms (list m))
          (backpointers nil))
+    (loop for i from (- n 1) downto 1
+          do (dotimes (j n)
+               (unless (zerop (aref tt i j))
+                 (push i (aref predecessors j)))))
     (dolist (e (rest ev))
-      (let ((best-previous
-              (loop for j below n
-                    collect (the-biggest #'(lambda (i) (* (nth i m) (nth j (nth i tt))))
-                                         (iota n)))))
+      (let* ((mv (coerce m 'vector))
+             (best-previous
+               (loop for j below n
+                     collect (let* ((best 0)
+                                    (best-value (* (aref mv 0) (aref tt 0 j))))
+                               (dolist (i (aref predecessors j) best)
+                                 (let ((value (* (aref mv i) (aref tt i j))))
+                                   (when (> value best-value)
+                                     (setf best i
+                                           best-value value))))))))
         (push best-previous backpointers)
         (setf m (loop for j below n
                       for i in best-previous
-                      collect (* (nth j (hmm-sensor-vector hmm e))
-                                 (nth i m) (nth j (nth i tt)))))
+                      for s in (hmm-sensor-vector hmm e)
+                      collect (* s (aref mv i) (aref tt i j))))
         (push m ms)))
     ;; follow the back pointers from the most likely final state
     (let ((path (list (the-biggest #'(lambda (i) (nth i m)) (iota n)))))
       (dolist (pointers backpointers)
         (push (nth (first path) pointers) path))
       (values path (reverse (mapcar #'(lambda (v) (reduce #'max v)) ms))))))
+
+;;;; Sampling and Mixtures of Models
+
+(defun hmm-sample (hmm steps &optional (prior (hmm-prior hmm)))
+  "Sample a run of the model: X_0 from PRIOR (by default the prior of the
+  model; it need not be normalized), then for t = 1 .. STEPS a transition
+  and an evidence value drawn from the sensor model.  Return the list of
+  the states X_1 .. X_steps (indices) and, as a second value, the list of
+  the evidence values e_1 .. e_steps."
+  (let* ((states (iota (length (hmm-transition hmm))))
+         (i (sample-categorical (mapcar #'cons states prior)))
+         (xs nil)
+         (es nil))
+    (dotimes (k steps (values (nreverse xs) (nreverse es)))
+      (setf i (sample-categorical
+               (mapcar #'cons states (nth i (hmm-transition hmm)))))
+      (push i xs)
+      (push (sample-categorical
+             (mapcar #'(lambda (entry) (cons (car entry) (nth i (cdr entry))))
+                     (hmm-sensor hmm)))
+            es))))
+
+(defun hmm-mixture (hmms &optional weights)
+  "A model of a process that follows one of the HMMS, chosen at the start
+  with probabilities WEIGHTS (uniform by default) and kept for ever
+  [Exercise 14.9 (15.9 in the 3rd edition)].  Its states are the states of
+  the models one after the other, its transition model is block diagonal,
+  an evidence value unknown to a model has probability 0 in its states,
+  and the filtered distribution summed over each block is the posterior of
+  each model.  The second value lists, for each state, (k . i): the index
+  k of its model and its index i there."
+  (let* ((weights (or weights
+                      (make-list (length hmms)
+                                 :initial-element (/ 1 (length hmms)))))
+         (sizes (mapcar #'(lambda (h) (length (hmm-transition h))) hmms))
+         (n (reduce #'+ sizes))
+         (symbols nil))
+    (flet ((zeros (k) (make-list k :initial-element 0)))
+      (dolist (h hmms)
+        (dolist (entry (hmm-sensor h))
+          (pushnew (car entry) symbols :test #'equal)))
+      (values
+       (make-hmm
+        :transition (loop for h in hmms
+                          for size in sizes
+                          for offset = 0 then (+ offset previous)
+                          for previous = size
+                          nconc (loop for row in (hmm-transition h)
+                                      collect (append
+                                               (zeros offset)
+                                               row
+                                               (zeros (- n offset size)))))
+        :sensor (loop for e in (reverse symbols)
+                      collect (cons e (loop for h in hmms
+                                            for size in sizes
+                                            append (or (hmm-sensor-vector h e)
+                                                       (zeros size)))))
+        :prior (loop for h in hmms
+                     for w in weights
+                     append (mapcar #'(lambda (p) (* w p)) (hmm-prior h))))
+       (loop for size in sizes
+             for k from 0
+             nconc (loop for i below size collect (cons k i)))))))
 
 ;;;; Particle Filtering [Figure 14.17]
 
