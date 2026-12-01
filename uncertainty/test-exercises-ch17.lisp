@@ -475,6 +475,15 @@
 	 (when (equal new policy) (return (nreverse steps)))
 	 (setf policy new))))))
 
+;;; The actions of greatest expected utility, up to TOLERANCE: the optimal
+;;; actions, several where there are ties
+
+(defun ch17-optimal-actions (s U mdp &optional (tolerance 1d-4))
+  (let* ((M (mdp-model mdp))
+	 (qs (mapcar #'(lambda (a) (cons a (q-value a s U M nil))) (actions s M)))
+	 (best (reduce #'max qs :key #'cdr)))
+    (mapcar #'car (remove-if #'(lambda (aq) (> (- best (cdr aq)) tolerance)) qs))))
+
 (deftest exercises-ch17
   "Test the exercises of chapter 17"
 
@@ -524,6 +533,26 @@
    (and (approximately-equal (reduce #'+ *) 1 1e-5)
         (every #'(lambda (x) (>= x 0)) *)
         (approximately-equal (ch17-row-times-matrix * ch17-occupancy-matrix) * 1e-4)))
+  "As in the community answer, with R(s) = 0.5 and gamma = 0.9: the policy"
+  "of the answer is optimal (each of its actions is among the optimal ones),"
+  "and it spends 1/5 of the time in each of five squares"
+  ((let* ((mdp (ch17-discounted-mdp *4x3-mdp* 0.9d0 (ch17-living-reward 0.5d0)))
+	  (U (value-iteration mdp))
+	  (policy '(((1 1) . right) ((2 1) . left) ((3 1) . left) ((4 1) . down) ((1 2) . right)
+		    ((3 2) . left) ((1 3) . right) ((2 3) . left) ((3 3) . left)))
+	  (states (ch17-nonterminal-states *4x3-mdp*))
+	  (matrix (ch17-policy-matrix policy *4x3-mdp* states))
+	  (occupancy (mapcar #'(lambda (s) (if (equal s '(1 1)) 1d0 0d0)) states)))
+     (loop repeat 5000
+	   do (setf occupancy (mapcar #'(lambda (x y) (/ (+ x y) 2)) occupancy
+				      (ch17-row-times-matrix occupancy matrix))))
+     (list (every #'(lambda (entry) (member (cdr entry) (ch17-optimal-actions (car entry) U mdp)))
+		  policy)
+	   (every #'(lambda (s x)
+		      (approximately-equal x (if (member s '((1 1) (2 1) (1 2) (1 3) (2 3)) :test #'equal) 0.2 0)
+					   1e-6))
+		  states occupancy)))
+   '(t t))
 
   ;; 17-Making-Complex-Decision/ex_6
   "ch17-ex06: rewards R(s,a,s') turned into R(s) keep the optimal policy"
@@ -568,6 +597,26 @@
                        (equal above (funcall ch17-policy-of (+ r 0.02d0)))))))
           ch17-thresholds)
    t)
+
+  "As in the community answer, with gamma = 1: the policy in (1,1), (2,1),"
+  "(3,1), (4,1) and (3,2) inside each range of R is optimal, and so are Up"
+  "in (1,2) and Right in (1,3), (2,3), (3,3); with R = -0.06 Up and Left in"
+  "(3,1) are worth 0.568 and 0.509"
+  ((loop for (r . row) in '((-1.8d0 right right right up right) (-1.6d0 right right right up up)
+			    (-1.1d0 right right up up up) (-0.6d0 up right up up up)
+			    (-0.27d0 up right up left up) (-0.065d0 up left up left up)
+			    (-0.036d0 up left left left up) (-0.025d0 up left left left left)
+			    (-0.012d0 up left left down left))
+	 always (let* ((mdp (ch17-with-rewards *4x3-mdp* (ch17-living-reward r)))
+		       (U (value-iteration mdp)))
+		  (every #'(lambda (s a) (member a (ch17-optimal-actions s U mdp)))
+			 '((1 1) (2 1) (3 1) (4 1) (3 2) (1 2) (1 3) (2 3) (3 3))
+			 (append row '(up right right right)))))
+   t)
+  ((let* ((mdp (ch17-with-rewards *4x3-mdp* (ch17-living-reward -0.06d0)))
+	  (U (value-iteration mdp)))
+     (mapcar #'(lambda (a) (q-value a '(3 1) U (mdp-model mdp) nil)) '(up left)))
+   (approximately-equal * '(0.568 0.509) 6e-4))
 
   ;; 17-Making-Complex-Decision/ex_10
   "ch17-ex10: value and policy iteration agree on the 3x3 world"
@@ -734,6 +783,18 @@
                        one-step))
             (belief-grid 2 20)))
    t)
+  "As in the community answer, with epsilon = 1: U(1) - U(0) = 1, Go below"
+  "b = 0.5 and Stay above (b the probability of state 1), and the utilities"
+  "approach U(0) = 6.5897 and U(0.5) = 6.4826 within epsilon"
+  ((let ((U (pomdp-value-iteration ch17-blind-pomdp 1)))
+     (flet ((best (b) (first (cdr (the-biggest #'(lambda (plan) (plan-utility (car plan) b)) U)))))
+       (list (- (utility-of-belief U '(0 1)) (utility-of-belief U '(1 0)))
+	     (loop for i from 0 below 50 always (eq (best (list (- 1 (/ i 100)) (/ i 100))) 'go))
+	     (loop for i from 51 to 100 always (eq (best (list (- 1 (/ i 100)) (/ i 100))) 'stay))
+	     (- 6.5897 (utility-of-belief U '(1 0)))
+	     (- 6.4826 (utility-of-belief U '(1/2 1/2))))))
+   (and (approximately-equal (first *) 1 1e-6) (second *) (third *)
+	(< 0 (fourth *) 1) (< 0 (fifth *) 1)))
 
   ;; 17-Making-Complex-Decision/ex_18
   "ch17-ex18: dominant strategy equilibria are Nash equilibria, not conversely"
