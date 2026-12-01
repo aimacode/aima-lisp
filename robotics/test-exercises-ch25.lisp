@@ -197,6 +197,26 @@
 		     (push (list state '(7 7) (length actions) bound) runs))))))
 	finally (return runs)))
 
+;;; Exercise 25.4: the sliding blocks with the potential of the exercise,
+;;; and with an extra term that rewards A for leaving the path of B
+;;; (|x| >= 5/2) while B has not gone past A.
+
+(defparameter *ch25-sliding*
+  (make-sliding-manipulators-problem '(-1/2 7) '(-1/2 -7)))
+
+(defparameter *ch25-sliding-helped*
+  (make-sliding-manipulators-problem
+   '(-1/2 7) '(-1/2 -7)
+   :potential #'(lambda (state)
+		  (+ (sliding-manipulators-default-potential *ch25-sliding* state)
+		     (if (> (second state) -2)
+			 (* 10 (max 0 (- 5/2 (abs (first state)))))
+		       0)))))
+
+(defun ch25-climb (problem)
+  "The state where hill climbing stops."
+  (node-state (nth-value 1 (hill-climbing-search problem))))
+
 (deftest exercises-ch25
   "Test the exercises of chapter 25"
 
@@ -229,6 +249,24 @@
 			  particles)
 		(length particles))
 	     0.5))))
+
+  ;; 25-Robotics/ex_4
+  "ch25-ex04: hill climbing on the potential stops with B above A, at a"
+  "local minimum, while the extra term leads it to the goal; ties are broken"
+  "at random, so on 20 seeds"
+  ((loop for seed from 0 below 20
+	 always (progn
+		  (ch25-seed seed)
+		  (let ((stuck (ch25-climb *ch25-sliding*)))
+		    (and (not (equal stuck '(-1/2 -7)))
+			 (> (second stuck) 2)
+			 (every #'(lambda (successor)
+				    (> (h-cost *ch25-sliding* (cdr successor))
+				       (h-cost *ch25-sliding* stuck)))
+				(successors *ch25-sliding* stuck))
+			 (equal (ch25-climb *ch25-sliding-helped*)
+				'(-1/2 -7))))))
+   t)
 
   ;; 25-Robotics/ex_7
   "ch25-ex07: the wavefront Voronoi cells are exactly the free cells"
