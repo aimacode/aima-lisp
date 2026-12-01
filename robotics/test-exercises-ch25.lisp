@@ -62,6 +62,141 @@
 	    particles (monte-carlo-localization a (ch25-scan pose) n #'ch25-motion
 						#'ch25-sensor *ch25-map* particles)))))
 
+;;; Occupancy grids: 2-D arrays of booleans, t for an obstacle.
+
+(defun ch25-random-grid (rows cols p)
+  (let ((grid (make-array (list rows cols))))
+    (dotimes (r rows grid)
+      (dotimes (c cols)
+	(setf (aref grid r c) (< (random 1.0) p))))))
+
+(defun ch25-neighbours (grid cell)
+  "The 4-neighbours of CELL inside GRID."
+  (destructuring-bind (r c) cell
+    (loop for (dr dc) in '((1 0) (-1 0) (0 1) (0 -1))
+	  for n = (list (+ r dr) (+ c dc))
+	  when (and (< -1 (first n) (array-dimension grid 0))
+		    (< -1 (second n) (array-dimension grid 1)))
+	    collect n)))
+
+(defun ch25-components (grid)
+  "A hash table from each obstacle cell to the label of its 4-connected
+  obstacle."
+  (let ((labels (make-hash-table :test #'equal))
+	(k 0))
+    (dotimes (r (array-dimension grid 0) labels)
+      (dotimes (c (array-dimension grid 1))
+	(when (and (aref grid r c) (not (gethash (list r c) labels)))
+	  (incf k)
+	  (setf (gethash (list r c) labels) k)
+	  (let ((frontier (list (list r c))))
+	    (loop while frontier
+		  do (dolist (n (ch25-neighbours grid (pop frontier)))
+		       (when (and (aref grid (first n) (second n))
+				  (not (gethash n labels)))
+			 (setf (gethash n labels) k)
+			 (push n frontier))))))))))
+
+(defun ch25-voronoi (grid)
+  "The free cells as far, in grid steps, from two different obstacles as
+  from the nearest one: a wavefront from every obstacle cell, labelled by
+  obstacle."
+  (let ((labels (ch25-components grid))
+	(dist (make-hash-table :test #'equal))
+	(owner (make-hash-table :test #'equal))
+	(queue (make-empty-queue)))
+    (maphash #'(lambda (cell k)
+		 (setf (gethash cell dist) 0
+		       (gethash cell owner) (list k))
+		 (enqueue-at-end queue (list cell)))
+	     labels)
+    (loop until (empty-queue? queue)
+	  do (let ((cell (remove-front queue)))
+	       (dolist (n (ch25-neighbours grid cell))
+		 (multiple-value-bind (d found) (gethash n dist)
+		   (cond ((not found)
+			  (setf (gethash n dist) (+ 1 (gethash cell dist))
+				(gethash n owner) (copy-list (gethash cell owner)))
+			  (enqueue-at-end queue (list n)))
+			 ((= d (+ 1 (gethash cell dist)))
+			  (setf (gethash n owner)
+				(union (gethash n owner) (gethash cell owner)))))))))
+    (let ((cells nil))
+      (maphash #'(lambda (cell owners)
+		   (when (and (not (aref grid (first cell) (second cell)))
+			      (> (length owners) 1))
+		     (push cell cells)))
+	       owner)
+      cells)))
+
+(defun ch25-equidistant-p (grid labels r c)
+  "By brute force: is the free cell (R C) at the same Manhattan distance
+  from its two nearest obstacles?"
+  (declare (ignore grid))
+  (let ((nearest (make-hash-table)))
+    (maphash #'(lambda (cell k)
+		 (let ((d (+ (abs (- (first cell) r)) (abs (- (second cell) c)))))
+		   (setf (gethash k nearest) (min d (gethash k nearest d)))))
+	     labels)
+    (let ((best (sort (loop for d being the hash-values of nearest collect d) #'<)))
+      (and (> (length best) 1) (= (first best) (second best))))))
+
+(defun ch25-voronoi-agrees-p (grid)
+  (let ((labels (ch25-components grid))
+	(cells (ch25-voronoi grid)))
+    (loop for r below (array-dimension grid 0)
+	  always (loop for c below (array-dimension grid 1)
+		       always (or (aref grid r c)
+				  (eq (not (member (list r c) cells :test #'equal))
+				      (not (ch25-equidistant-p grid labels r c))))))))
+
+;;; An unknown maze as an online search problem: in each free cell the robot
+;;; senses which of its neighbours are free (the applicable actions).
+
+(defstructure (ch25-maze-problem (:include problem))
+  (grid nil))
+
+(defmethod successors ((problem ch25-maze-problem) state)
+  (let ((grid (ch25-maze-problem-grid problem)))
+    (loop for action in '(down up right left)
+	  for (dr dc) in '((1 0) (-1 0) (0 1) (0 -1))
+	  for n = (list (+ (first state) dr) (+ (second state) dc))
+	  when (and (< -1 (first n) (array-dimension grid 0))
+		    (< -1 (second n) (array-dimension grid 1))
+		    (not (aref grid (first n) (second n))))
+	    collect (cons action n))))
+
+(defun ch25-reachable (problem start)
+  (let ((seen (list start))
+	(frontier (list start)))
+    (loop while frontier
+	  do (dolist (n (mapcar #'cdr (successors problem (pop frontier))))
+	       (unless (member n seen :test #'equal)
+		 (push n seen)
+		 (push n frontier))))
+    seen))
+
+(defun ch25-maze-runs (count)
+  "Run online DFS on COUNT random 8x8 mazes where the goal is reachable;
+  return, for each, the final state, the goal, the number of steps and the
+  bound 2 * (moves between reachable cells): each move is tried once and
+  backtracked at most once."
+  (loop with runs = nil
+	until (= (length runs) count)
+	do (let ((grid (ch25-random-grid 8 8 0.3)))
+	     (setf (aref grid 0 0) nil (aref grid 7 7) nil)
+	     (let* ((problem (make-ch25-maze-problem :initial-state '(0 0)
+						     :goal '(7 7) :grid grid))
+		    (free (ch25-reachable problem '(0 0))))
+	       (when (member '(7 7) free :test #'equal)
+		 (let ((bound (* 2 (loop for cell in free
+					 sum (length (successors problem cell))))))
+		   (multiple-value-bind (state actions)
+		       (run-online-agent (make-online-dfs-agent-program problem)
+					 problem (+ bound 1))
+		     (push (list state '(7 7) (length actions) bound) runs))))))
+	finally (return runs)))
+
 (deftest exercises-ch25
   "Test the exercises of chapter 25"
 
@@ -94,4 +229,32 @@
 			  particles)
 		(length particles))
 	     0.5))))
+
+  ;; 25-Robotics/ex_7
+  "ch25-ex07: the wavefront Voronoi cells are exactly the free cells"
+  "equidistant from their two nearest obstacles"
+  ((progn
+     (ch25-seed 7)
+     (loop repeat 10
+	   for grid = (ch25-random-grid 9 9 0.15)
+	   when (> (length (remove-duplicates
+			    (loop for k being the hash-values of (ch25-components grid)
+				  collect k)))
+		   1)
+	     collect (ch25-voronoi-agrees-p grid)))
+   (and * (every #'identity *)))
+  "Two single-cell obstacles in a row: the cells halfway between them"
+  ((let ((grid (make-array '(3 5) :initial-element nil)))
+     (setf (aref grid 1 0) t (aref grid 1 4) t)
+     (sort (ch25-voronoi grid) #'< :key #'(lambda (cell) (+ (* 10 (first cell)) (second cell)))))
+   '((0 2) (1 2) (2 2)))
+
+  ;; 25-Robotics/ex_10
+  "ch25-ex10: online DFS reaches the goal of every random maze within"
+  "twice the moves between its reachable cells"
+  ((progn (ch25-seed 10) (ch25-maze-runs 10))
+   (every #'(lambda (run)
+	      (destructuring-bind (state goal steps bound) run
+		(and (equal state goal) (<= steps bound))))
+	  *))
   )
