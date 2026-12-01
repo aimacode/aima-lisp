@@ -7,6 +7,7 @@
 
 (defsystem "aima"
   :description "Common Lisp code for Artificial Intelligence: A Modern Approach"
+  :author "Donato Meoli, Peter Norvig"
   :license "MIT"
   :components ((:static-file "aima.lisp"))
   :perform (load-op (o c)
