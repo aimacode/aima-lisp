@@ -58,7 +58,7 @@
 (defun find-joint-plan (problem max-length)
   "A shortest joint plan of at most MAX-LENGTH steps, found by breadth-first
   search over the joint actions, as if one central planner decided for all
-  the actors; NIL if there is none."
+  the actors (nil when the initial state is a goal), or :FAIL."
   (let ((frontier (list (cons (multiactor-problem-initial-state problem) nil))))
     (dotimes (depth (+ max-length 1))
       (dolist (node frontier)
@@ -77,4 +77,4 @@
                                                         actor state))
                                            (multiactor-problem-actors problem))))))
                     frontier)))
-    nil))
+    :fail))
