@@ -514,4 +514,145 @@
   ((make-connected-nn '(3)) nil)
   ((format nil "~A" (make-learning-problem))
    "#<LEARNING-PROBLEM with 0 examples and 0 attributes>")
+  "Edge cases with a single example: every learner predicts its class."
+  ((setq one-ex (make-learning-problem :attributes '((a 0 1) (b 0 1))
+				       :goals '((y 0 1))
+				       :examples '(((y . 1) (a . 1) (b . 0))))))
+  ((setq ex1 (first (learning-problem-examples one-ex))))
+  ((format nil "~A" one-ex) "#<LEARNING-PROBLEM with 1 examples and 2 attributes>")
+  ((dtl (learning-problem-examples one-ex) (learning-problem-attributes one-ex)
+	'(y 0 1))
+   1)
+  ((decision-list-learning 1 one-ex) '((1) (0)))
+  ((let ((b (adaboost one-ex #'stump-learning #'stump-predict 3)))
+     (list (length (boosted-hypothesis-hypotheses b)) (boosted-predict b ex1)))
+   '(3 (1)))
+  ((list (knn-predict (nearest-neighbors-learning one-ex) '((a . 0) (b . 1)))
+	 (nb-predict (naive-bayes-learning one-ex) '((a . 0) (b . 1)))
+	 (ensemble-predict (ensemble-learning
+			    one-ex (list (cons #'decision-tree-learning #'dtpredict)))
+			   ex1)
+	 (random-forest-predict (random-forest-learning one-ex :n-trees 3) ex1))
+   '((1) (1) (1) (1)))
+  ((logistic-predict (logistic-regression-learning one-ex :epochs 100) ex1
+		     (learning-problem-attributes one-ex))
+   (> * 1/2))
+  ((let ((w (linear-regression-learning one-ex :epochs 1000)))
+     (+ (first w) (second w)))
+   (approximately-equal * 1 1e-3))
+  ((multiple-value-list (univariate-linear-regression '(2) '(5))) '(5 0))
+  ((svr-predict (svr-learning '((1)) '(5) :c 100) '(1))
+   (approximately-equal * 4.9 1e-3))
+  ((nb-predict (gaussian-naive-bayes-learning
+		(make-learning-problem :attributes '((x)) :goals '((y a b))
+				       :examples '(((y . a) (x . 1.0)))))
+	       '((x . 1.0)))
+   '(a))
+  ((counting-probability (make-counting-distribution '(a)) 'a) 1)
+  ((weighted-replicate '(a) '(1) 3) '(a a a))
+  "Ties: a decision tree with no attribute left takes the first class, and"
+  "1-NN between two examples at the same distance takes the first one."
+  ((list (dtl '(((y . 0) (a . 0)) ((y . 1) (a . 0))) nil '(y 0 1))
+	 (dtl '(((y . 1) (a . 0)) ((y . 0) (a . 0))) nil '(y 0 1)))
+   '(0 0))
+  ((knn-predict (nearest-neighbors-learning
+		 (make-learning-problem :attributes '((a 0 1)) :goals '((y 0 1))
+					:examples '(((y . 1) (a . 0)) ((y . 0) (a . 0)))))
+		'((a . 0)))
+   '(1))
+  ((multiple-value-list
+    (weighted-majority (list #'(lambda (e) (declare (ignore e)) 1)
+			     #'(lambda (e) (declare (ignore e)) 0))
+		       '(((y . 1))) '(y 0 1)))
+   '(1 (1 0.5) (0 1)))
+  "Logical learning with no examples keeps the hypothesis (and the whole"
+  "version space); inconsistent examples leave no hypothesis; a constant"
+  "goal needs no attribute; FOIL with no negative example needs no literal."
+  ((current-best-learning nil '(((a . 1))) '((a 0 1)) '(y 0 1)) '(((a . 1))))
+  ((current-best-learning '(((y . 1) (a . 1)) ((y . 0) (a . 1))) '(((a . 1)))
+			  '((a 0 1)) '(y 0 1))
+   :fail)
+  ((length (version-space-learning nil '((a 0 1)) '(y 0 1))) 3)
+  ((version-space-learning '(((y . 1) (a . 1)) ((y . 0) (a . 1))) '((a 0 1)) '(y 0 1))
+   nil)
+  ((version-space-learning '(((y . 1) (a . 1))) '((a 0 1)) '(y 0 1)) '(((a . 0))))
+  ((minimal-consistent-det '(((y . 1) (a . 1)) ((y . 1) (a . 0))) '(a) '(y 0 1)) nil)
+  ((foil (xy-bindings '((anne peter))) nil '(parent ?x ?y) *family-facts*)
+   '(((parent ?x ?y))))
+  "Zero iterations of EM and k-means keep the initial parameters (k-means"
+  "draws its centers among the points), and"
+  "Baum-Welch with no evidence keeps the model."
+  ((multiple-value-list (em-gaussian-mixture '((0 0) (1 1)) 1 :iterations 0))
+   '((1.0) ((0 0)) ((1.0 1.0)) nil))
+  ((k-means '((0 0) (2 0)) 1 :max-iterations 0)
+   (and (= (length *) 1) (member (first *) '((0 0) (2 0)) :test #'equal)))
+  ((multiple-value-list (naive-bayes-em '((1 0)) 1 :weights '(1) :theta '((0.5 0.5))
+					:max-iterations 0))
+   '((1) ((0.5 0.5)) nil))
+  ((setq umbrella0 (make-hmm :transition '((0.7d0 0.3d0) (0.3d0 0.7d0))
+			     :sensor '((t 0.9d0 0.2d0) (nil 0.1d0 0.8d0))
+			     :prior '(0.5d0 0.5d0))))
+  ((hmm-transition (baum-welch umbrella0 '(t t) :iterations 0))
+   '((0.7d0 0.3d0) (0.3d0 0.7d0)))
+  ((hmm-transition (baum-welch umbrella0 nil :iterations 3))
+   '((0.7d0 0.3d0) (0.3d0 0.7d0)))
+  ((reduce #'+ (hmm-prior (baum-welch umbrella0 '(t) :iterations 3)))
+   (approximately-equal * 1 1e-9))
+  "Gradient descent and Adam on one example reach its minimum; an RNN on"
+  "the empty sequence outputs nothing; one example is reconstructed."
+  ((stochastic-gradient-descent #'(lambda (w batch) (declare (ignore batch))
+				    (list (- (first w) 3)))
+				'(0) '(1) :learning-rate 0.5 :epochs 50)
+   (approximately-equal * '(3) 1e-6))
+  ((adam #'(lambda (w batch) (declare (ignore batch)) (list (- (first w) 3)))
+	 '(0) '(1) :learning-rate 0.1 :epochs 500)
+   (approximately-equal * '(3) 1e-3))
+  ((rnn-outputs (make-simple-rnn 1 2 1) nil) nil)
+  ((autoencoder-reconstruction-error
+    (autoencoder-learning '((1 0)) 1 :g #'identity
+			  :dg #'(lambda (x) (declare (ignore x)) 1))
+    '((1 0)))
+   (< * 1e-6))
+  "Reinforcement learning on a chain a -> w (rewards -1 and 5), and from a"
+  "terminal start: every learner finds U(a) = 4 and U(w) = R(w); both tied"
+  "actions of the Q-learning and SARSA agents get the same value."
+  ((setq chain-mdp (alists->mdp '((a (no-op ((w 1)))) (w (no-op))) '((a -1) (w 5))
+				:initial-state 'a :terminal-states '(w))))
+  ((setq end-mdp (alists->mdp '((w (no-op))) '((w 1))
+			      :initial-state 'w :terminal-states '(w))))
+  ((setq tie-chain (alists->mdp '((a (left ((w 1))) (right ((w 1))))) '((a -1) (w 5))
+				:initial-state 'a :terminal-states '(w))))
+  ((setq run-learner
+	 #'(lambda (mdp program epochs)
+	     (run-environment
+	      (make-mdp-environment :mdp mdp :stream nil :epochs-left epochs
+				    :agents (list (make-mdp-agent :name 'L
+								  :program program)))))))
+  ((mapcar #'(lambda (make)
+	       (let ((u (make-hash-table :test #'equal)))
+		 (funcall run-learner chain-mdp (funcall make u) 50)
+		 (list (gethash 'a u) (gethash 'w u))))
+	   (list #'make-passive-adp-learner #'make-passive-td-learner
+		 #'make-passive-lms-learner))
+   (approximately-equal * '((4 5) (4 5) (4 5)) 1e-6))
+  ((mapcar #'(lambda (make)
+	       (let ((u (make-hash-table :test #'equal)))
+		 (funcall run-learner end-mdp (funcall make u) 3)
+		 (gethash 'w u)))
+	   (list #'make-passive-adp-learner #'make-passive-td-learner
+		 #'make-passive-lms-learner))
+   '(1 1 1))
+  ((let ((q (make-hash-table :test #'equal)))
+     (funcall run-learner end-mdp (make-exploring-tdq-learner '(go) q) 3)
+     (gethash 'w q))
+   '((go . 1)))
+  ((mapcar #'(lambda (make)
+	       (let ((q (make-hash-table :test #'equal)))
+		 (funcall run-learner tie-chain (funcall make '(left right) q) 30)
+		 (gethash 'a q)))
+	   (list #'make-exploring-tdq-learner #'make-exploring-sarsa-learner))
+   (every #'(lambda (qa) (approximately-equal (mapcar #'cdr qa) '(4 4) 1e-6)) *))
+  ((environment-step (funcall run-learner end-mdp
+			      (make-exploring-adp-learner '(go)) 3))
+   3)
   )
