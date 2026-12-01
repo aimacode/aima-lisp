@@ -93,11 +93,19 @@
 	 (seen (make-hash-table :test #'equal))
 	 (negated (fol-make-clause (mapcar #'pl-negate-literal
 					   (conjuncts (logic query)))))
-	 (support (cons negated (fol-factors negated))))
+	 (support (cons negated (fol-factors negated)))
+	 (inputs usable))
     (dolist (c usable) (setf (gethash (fol-canonical-key c) seen) t))
     (setf (gethash (fol-canonical-key negated) seen) t)
     (loop
-     (when (null support) (return nil))
+     ;; The set of support is complete only when the clauses outside it are
+     ;; satisfiable [Section 9.5.6]; once it is saturated, the input clauses
+     ;; become the support, so that an inconsistent KB entails any query.
+     (when (null support)
+       (if (null inputs)
+	   (return nil)
+	 (setf support inputs
+	       inputs nil)))
      (setf support (stable-sort support #'< :key #'length))
      (let ((given (pop support))
 	   (new nil))
