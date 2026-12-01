@@ -189,9 +189,11 @@
   "Each agent (if the agent is alive and has specified a legal action)
   takes the action."
   (for each agent in (environment-agents env) do
-       (let ((act (agent-action agent)))
-	 (when (member (op act) (legal-actions env))
-	   (apply (op act) env (agent-body agent) (args act))))))
+       (let ((act (agent-action agent))
+	     (body (agent-body agent)))
+	 (when (and (or (not (object-p body)) (object-alive? body))
+		    (member (op act) (legal-actions env)))
+	   (apply (op act) env body (args act))))))
 
 (defmethod print-structure ((env environment) stream)
   (format stream "#<~A; Step: ~D, Agents:~{ ~A~}>"
