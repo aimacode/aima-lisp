@@ -218,6 +218,103 @@
 	sum (log (/ (+ 1 (gethash (list a b) (ngram-model-counts bigrams) 0))
 		    (+ (gethash a unigrams 0) vocabulary)))))
 
+;;; Exercise 23.10: one word of each set of categories of a grammar, a
+;;; recogniser PCFG for a CNF grammar, and random sentences
+
+(defun ch23-word-kinds (grammar)
+  "One word for each distinct set of lexical categories of GRAMMAR."
+  (let ((kinds nil))
+    (dolist (entry (grammar-lexicon grammar))
+      (dolist (word (rule-rhs entry))
+        (let ((key (sort (mapcar #'string (copy-list (categories-for word grammar)))
+                         #'string<)))
+          (unless (assoc key kinds :test #'equal)
+            (push (cons key word) kinds)))))
+    (mapcar #'cdr kinds)))
+
+(defun ch23-recogniser-pcfg (grammar)
+  "The PCFG of the CNF grammar GRAMMAR with probability 1 for every rule,
+  so that CYK-PARSE gives a positive probability exactly to its sentences."
+  (make-pcfg :rules (mapcar #'(lambda (r) (append (list (rule-lhs r)) (rule-rhs r) '(1)))
+                            (grammar-rules grammar))
+             :lexicon (loop for entry in (grammar-lexicon grammar)
+                            nconc (loop for word in (rule-rhs entry)
+                                        collect (list (rule-lhs entry) word 1)))
+             :start-symbol (grammar-start-symbol grammar)))
+
+(defun ch23-cyk-accepts-p (words pcfg)
+  (> (nth-value 1 (cyk-best-parse words pcfg)) 0))
+
+(defun ch23-generate (symbol depth grammar)
+  "A random sentence of GRAMMAR from SYMBOL: a word of a lexical category
+  (with probability 1/2 if the category also has rules), or the expansion
+  of a random rule; throw CH23-TOO-DEEP past DEPTH rules."
+  (let ((words (loop for entry in (grammar-lexicon grammar)
+                     when (eq (rule-lhs entry) symbol) append (rule-rhs entry)))
+        (rules (remove-if-not #'(lambda (r) (eq (rule-lhs r) symbol))
+                              (grammar-rules grammar))))
+    (cond ((and words (or (null rules) (< (random 1.0) 0.5)))
+           (list (random-element words)))
+          ((= depth 0) (throw 'ch23-too-deep nil))
+          (t (loop for s in (rule-rhs (random-element rules))
+                   append (ch23-generate s (- depth 1) grammar))))))
+
+(defun ch23-longer-sentences (grammar seed &optional (n 10))
+  "N random sentences of GRAMMAR of 5 to 8 words, drawn with depth 6 from
+  the random state SEED (at most 5000 draws)."
+  #+sbcl (setf *random-state* (sb-ext:seed-random-state seed))
+  #-sbcl seed
+  (let ((found nil))
+    (loop repeat 5000
+          while (< (length found) n)
+          do (let ((s (catch 'ch23-too-deep
+                        (ch23-generate (grammar-start-symbol grammar) 6 grammar))))
+               (when (and s (<= 5 (length s) 8))
+                 (push s found))))
+    found))
+
+;;; Exercise 23.21: the phone HMM for [m], states 0 Start (silent, as the
+;;; HMM starts from X_0), 1 Onset, 2 Mid, 3 End, 4 Final
+
+(defparameter *ch23-phone-transition*
+  '((0 1 0 0 0) (0 3/10 7/10 0 0) (0 0 9/10 1/10 0) (0 0 0 2/5 3/5) (0 0 0 0 1)))
+
+(defparameter *ch23-phone-emission*
+  '((1 (C1 . 1/2) (C2 . 1/5) (C3 . 3/10))
+    (2 (C3 . 1/5) (C4 . 7/10) (C5 . 1/10))
+    (3 (C4 . 1/10) (C6 . 1/2) (C7 . 2/5))))
+
+(defun ch23-phone-sensor (e state)
+  (or (cdr (assoc e (cdr (assoc state *ch23-phone-emission*)))) 0))
+
+(defun ch23-phone-hmm ()
+  (make-hmm :transition *ch23-phone-transition*
+            :sensor (loop for e in '(C1 C2 C3 C4 C5 C6 C7)
+                          collect (cons e (loop for state below 5
+                                                collect (ch23-phone-sensor e state))))
+            :prior '(1 0 0 0 0)))
+
+(defun ch23-phone-joint (path ev)
+  "P(path, ev) from the silent start state."
+  (let ((p 1) (previous 0))
+    (loop for state in path
+          for e in ev
+          do (setf p (* p (nth state (nth previous *ch23-phone-transition*))
+                        (ch23-phone-sensor e state))
+                   previous state))
+    p))
+
+(defun ch23-best-joint (ev)
+  "The largest P(path, ev) over all the 5^n paths, by enumeration."
+  (let ((best 0))
+    (labels ((walk (path rest)
+               (if (null rest)
+                   (setf best (max best (ch23-phone-joint (reverse path) ev)))
+                   (dotimes (state 5)
+                     (walk (cons state path) (rest rest))))))
+      (walk nil ev))
+    best))
+
 (deftest exercises-ch23
   "Test the exercises of chapter 23"
 
@@ -379,4 +476,57 @@
 						      p bigrams unigrams vocabulary))
 				       (ch23-permutations phrase))))))
    (>= * 20))
+
+  ;; 23-Natural-Language-For-Communication/ex_10
+  "ch23-ex10: the CNF form of E0 has binary rules only, and it and CYK"
+  "accept the same strings as E0, up to 4 words and on longer sentences"
+  ((setq ch23-cnf (cnf-grammar *E0*)
+         ch23-cnf-pcfg (ch23-recogniser-pcfg ch23-cnf)))
+  ((every #'(lambda (r)
+              (and (= (length (rule-rhs r)) 2)
+                   (every #'(lambda (s)
+                              (or (rewrites-for s ch23-cnf)
+                                  (find s (grammar-lexicon ch23-cnf) :key #'rule-lhs)))
+                          (rule-rhs r))))
+          (grammar-rules ch23-cnf))
+   t)
+  ((some #'(lambda (r) (member 'S (rule-rhs r))) (grammar-rules ch23-cnf)) nil)
+  "One word for each set of categories, all the strings of 1 to 4 words:"
+  ((let ((kinds (ch23-word-kinds *E0*)) (accepted 0) (agree t))
+     (loop for n from 1 to 4 do
+       (dolist (s (ch23-all-strings kinds n))
+         (let ((original (ch23-accepts-p s *E0*)))
+           (unless (and (eq original (ch23-accepts-p s ch23-cnf))
+                        (eq original (ch23-cyk-accepts-p s ch23-cnf-pcfg)))
+             (setf agree nil))
+           (when original (incf accepted)))))
+     (list agree accepted))
+   (and (first *) (> (second *) 100)))
+  "Random sentences of E0 of 5 to 8 words, from 3 seeds:"
+  ((loop for seed in '(10 11 12)
+         collect (ch23-longer-sentences *E0* seed))
+   (every #'(lambda (sentences)
+              (and (= (length sentences) 10)
+                   (every #'(lambda (s)
+                              (and (ch23-accepts-p s *E0*)
+                                   (ch23-accepts-p s ch23-cnf)
+                                   (ch23-cyk-accepts-p s ch23-cnf-pcfg)))
+                          sentences)))
+          *))
+
+  ;; 23-Natural-Language-For-Communication/ex_21
+  "ch23-ex21: Viterbi on the phone HMM for [m] finds a path of maximal"
+  "joint probability among all the 5^7 paths"
+  ((setq ch23-phones '(C1 C2 C3 C4 C4 C6 C7)))
+  ((multiple-value-list (hmm-viterbi (ch23-phone-hmm) ch23-phones))
+   (destructuring-bind (path probabilities) *
+     (let ((best (ch23-best-joint ch23-phones))
+           (p-e1 (loop for state below 5
+                       sum (* (nth state (first *ch23-phone-transition*))
+                              (ch23-phone-sensor 'C1 state)))))
+       (and (= (length path) 7)
+            (> best 0)
+            (= (ch23-phone-joint path ch23-phones) best)
+            ;; the first message is normalized by P(C1)
+            (= (* (car (last probabilities)) p-e1) best)))))
   )
