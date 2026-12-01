@@ -39,10 +39,10 @@
 	       (= (back-chain-each kb (rest goals)
 				   (unify (arg1 goal) (arg2 goal) bindings) 
 				   fn))
-	       (AND (back-chain-each kb (append (conjuncts goal) goals)
+	       (AND (back-chain-each kb (append (conjuncts goal) (rest goals))
 				     bindings fn))
 	       (OR (for each disjunct in (disjuncts goal) do
-                        (back-chain-each kb (cons disjunct goals)
+                        (back-chain-each kb (cons disjunct (rest goals))
                                          bindings fn)))
 	       (NOT +fail+)		; Horn clause provers can't handle NOT
 	       (t ;; Look at all the clauses that could conclude the goal.
