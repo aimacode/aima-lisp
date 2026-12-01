@@ -53,10 +53,14 @@
 
 (defun cyk-best-parse (words grammar)
   "The most probable parse tree of the whole sentence, and its probability;
-  NIL and 0 if the grammar does not generate WORDS."
+  NIL and 0 if the grammar does not generate WORDS, which is also the case
+  when every parse has probability 0."
   (multiple-value-bind (tt p) (cyk-parse words grammar)
-    (let ((key (list (pcfg-start-symbol grammar) 0 (- (length words) 1))))
-      (values (gethash key tt) (gethash key p 0)))))
+    (let* ((key (list (pcfg-start-symbol grammar) 0 (- (length words) 1)))
+	   (probability (gethash key p 0)))
+      (if (zerop probability)
+	  (values nil 0)
+	(values (gethash key tt) probability)))))
 
 ;;;; Treebank Trees [Figure 23.8]
 
