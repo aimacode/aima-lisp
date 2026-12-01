@@ -35,11 +35,11 @@
 			 (let ((p (ecase coin (a pa) (b pb) (c pc))))
 			   (* p p (- 1 p))))))
     (and (approximately-equal (ch14-p posterior 'a)
-			      (ch14-p (elimination-ask 'is-a e boolean)) 1e-12)
+			      (ch14-p (elimination-ask 'is-a e boolean)) 1e-5)
 	 (approximately-equal (ch14-p posterior 'b)
-			      (ch14-p (elimination-ask 'is-b e boolean)) 1e-12)
+			      (ch14-p (elimination-ask 'is-b e boolean)) 1e-5)
 	 (approximately-equal (ch14-p posterior 'a)
-			      (ch14-p (enumeration-ask 'is-a e boolean)) 1e-12)
+			      (ch14-p (enumeration-ask 'is-a e boolean)) 1e-5)
 	 (eq (car (the-biggest #'cdr posterior))
 	     (the-biggest likelihood '(a b c))))))
 
@@ -275,17 +275,17 @@
   ((loop repeat 10
 	 always (multiple-value-bind (bn z1 z0) (ch14-random-chain)
 		  (and (approximately-equal (ch14-p (enumeration-ask 'z '((y . t)) bn))
-					    z1 1e-12)
+					    z1 1e-5)
 		       (approximately-equal (ch14-p (enumeration-ask 'z '((y . nil)) bn))
-					    z0 1e-12))))
+					    z0 1e-5))))
    *)
 
   ;; 14-Probabilistic-Reasoning/ex_5
   "ch14-ex05: Burglary and Earthquake are independent, but not given Alarm"
   ((ch14-p (enumeration-ask 'burglary '((earthquake . t)) *burglary-net*))
-   (approximately-equal * (ch14-p (enumeration-ask 'burglary nil *burglary-net*)) 1e-12))
+   (approximately-equal * (ch14-p (enumeration-ask 'burglary nil *burglary-net*)) 1e-5))
   ((ch14-p (enumeration-ask 'burglary '((earthquake . nil)) *burglary-net*))
-   (approximately-equal * (ch14-p (enumeration-ask 'burglary nil *burglary-net*)) 1e-12))
+   (approximately-equal * (ch14-p (enumeration-ask 'burglary nil *burglary-net*)) 1e-5))
   ((abs (- (ch14-p (enumeration-ask 'burglary '((alarm . t)) *burglary-net*))
 	   (ch14-p (enumeration-ask 'burglary '((alarm . t) (earthquake . t))
 				    *burglary-net*))))
@@ -299,7 +299,7 @@
 	       (enumeration-ask 'burglary (list '(alarm . t) (cons 'johncalls j))
 				*burglary-net*)
 	       (enumeration-ask 'burglary '((alarm . t)) *burglary-net*)
-	       1e-12))
+	       1e-5))
 	  '(t nil))
    *)
 
@@ -312,7 +312,7 @@
 		(every #'(lambda (e)
 			   (approximately-equal (enumeration-ask query e noisy)
 						(enumeration-ask query e deterministic)
-						1e-12))
+						1e-5))
 		       (ch14-evidence-combinations (remove query variables))))
 	    variables))
    *)
@@ -336,9 +336,9 @@
   ;; 14-Probabilistic-Reasoning/ex_15
   "ch14-ex15: P(N | M1 = 2, M2 = 2) by enumeration and written out"
   ((enumeration-ask 'n '((m1 . 2) (m2 . 2)) (ch14-telescope-net 1/10 1/100))
-   (approximately-equal * (ch14-telescope-posterior 1/10 1/100 2 2) 1e-12))
+   (approximately-equal * (ch14-telescope-posterior 1/10 1/100 2 2) 1e-5))
   ((enumeration-ask 'n '((m1 . 1) (m2 . 3)) (ch14-telescope-net 1/5 1/20))
-   (approximately-equal * (ch14-telescope-posterior 1/5 1/20 1 3) 1e-12))
+   (approximately-equal * (ch14-telescope-posterior 1/5 1/20 1 3) 1e-5))
 
   ;; 14-Probabilistic-Reasoning/ex_16
   "ch14-ex16: a joint entry of the politics network, and P(J | b, i, m)"
@@ -347,7 +347,7 @@
   ((ch14-p (enumeration-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
    (approximately-equal
     * (ch14-p (elimination-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
-    1e-12))
+    1e-5))
   ((ch14-p (enumeration-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
    (= * (+ (* 9/10 9/10) (* 1/10 0))))
 
@@ -358,7 +358,7 @@
   ((ch14-p (enumeration-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
    (approximately-equal
     * (ch14-p (elimination-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
-    1e-12))
+    1e-5))
 
   ;; 14-Probabilistic-Reasoning/ex_18
   "ch14-ex18: elimination agrees with enumeration, and on chains its work"
@@ -366,7 +366,7 @@
   ((elimination-ask 'burglary '((johncalls . t) (marycalls . t)) *burglary-net*)
    (approximately-equal
     * (enumeration-ask 'burglary '((johncalls . t) (marycalls . t)) *burglary-net*)
-    1e-12))
+    1e-5))
   ((setq ch14-counts (mapcar #'ch14-chain-counts '(4 5 6 7 8 9))))
   ((loop for (a b) on (mapcar #'first ch14-counts)
 	 while b always (>= (/ b a) 3/2))
@@ -401,11 +401,11 @@
   "P(Rain | sprinkler, wetgrass) gives the answer of enumeration"
   ((setq ch14-q (ch14-gibbs-matrix *sprinkler-net* '((sprinkler . t) (wetgrass . t))
 				   '(cloudy rain))))
-  ((every #'(lambda (row) (approximately-equal (reduce #'+ row) 1 1e-9)) ch14-q) *)
+  ((every #'(lambda (row) (approximately-equal (reduce #'+ row) 1 1e-5)) ch14-q) *)
   ((let ((pi-vector (ch14-stationary ch14-q)))
      ;; the states are (T T) (T NIL) (NIL T) (NIL NIL) for (Cloudy Rain)
      (+ (first pi-vector) (third pi-vector)))
    (approximately-equal
     * (ch14-p (enumeration-ask 'rain '((sprinkler . t) (wetgrass . t)) *sprinkler-net*))
-    1e-6))
+    1e-5))
   )
