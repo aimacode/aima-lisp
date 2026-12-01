@@ -416,6 +416,45 @@
 	 (ch10-literal-level (graphplan-expand ch10-graph) '(At C1 JFK))
 	 (ch10-literal-level ch10-graph '(At C2 SFO)))
    '(nil nil 3 3))
+  "Counted as in the answer, without the flights from an airport to itself:"
+  "the literals of S0, S1 and S2 with the negative literals that some action"
+  "(not a persistence) has made true, 10, 18 and 24; the actions of A0 and A1"
+  "besides the persistence actions, 4 and 10; and the 16 mutexes of S1"
+  "among those literals"
+  ((let* ((ac (make-air-cargo-problem))
+	  (p (make-planning-problem
+	      :initial (planning-problem-initial ac) :goal (planning-problem-goal ac)
+	      :schemas (mapcar #'(lambda (a)
+				   (if (eq (first (action-schema-name a)) 'Fly)
+				       (make-action-schema :name (action-schema-name a)
+							   :precond (append (action-schema-precond a)
+									    '((/= $from $to)))
+							   :effect (action-schema-effect a))
+				     a))
+			       (planning-problem-schemas ac))))
+	  (graph (graphplan-expand (graphplan-expand (graphplan-initial-graph p))))
+	  (levels (coerce (graphplan-graph-levels graph) 'list))
+	  (made nil)
+	  (counted nil))
+     (loop for level in levels
+	   for i from 0
+	   do (push (remove-if-not #'(lambda (l) (or (not (planning-negative-p l))
+						     (member l made :test #'equal)))
+				   (graphplan-level-literals level))
+		    counted)
+	      (dolist (a (graphplan-level-actions level))
+		(unless (graphplan-noop-p a)
+		  (dolist (l (action-schema-effect a))
+		    (when (planning-negative-p l) (pushnew l made :test #'equal))))))
+     (setq counted (nreverse counted))
+     (list (mapcar #'length counted)
+	   (mapcar #'(lambda (level) (count-if-not #'graphplan-noop-p (graphplan-level-actions level)))
+		   (subseq levels 0 2))
+	   (loop for (l1 . rest) on (second counted)
+		 sum (count-if #'(lambda (l2) (graphplan-mutex-p
+					       (graphplan-level-literal-mutexes (second levels)) l1 l2))
+			       rest))))
+   '((10 18 24) (4 10) 16))
 
   ;; 10-Classical-Planning/ex_11
   "ch10-ex11: atoms missing from the leveled-off graph are unreachable, and"
