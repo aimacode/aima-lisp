@@ -19,7 +19,7 @@
 (defstruct knn-hypothesis k examples attributes goal)
 
 (defun nearest-neighbors-learning (problem &key (k 1))
-  "The hypothesis of k-nearest-neighbors is just the training examples."
+  "The hypothesis of k-nearest-neighbors is the training examples."
   (make-knn-hypothesis :k k
                        :examples (learning-problem-examples problem)
                        :attributes (learning-problem-attributes problem)

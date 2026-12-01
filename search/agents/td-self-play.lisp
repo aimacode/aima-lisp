@@ -47,7 +47,7 @@
 
 (defun linear-evaluation-player (weights features &optional (depth 0))
   "A function of a game and a state that returns a move, chosen by
-  alpha-beta search cut off after DEPTH replies (with DEPTH 0, it just
+  alpha-beta search cut off after DEPTH replies (with DEPTH 0, it
   looks one move ahead), evaluating the states with the linear function
   from the point of view of the player to move."
   #'(lambda (game state)

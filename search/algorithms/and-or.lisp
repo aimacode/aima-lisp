@@ -7,7 +7,7 @@
 ;;; NONDETERMINISTIC-ACTIONS and NONDETERMINISTIC-RESULTS, and for
 ;;; GOAL-TEST if the goal is not a single state.
 ;;;
-;;; A conditional plan is either nil (the empty plan: we are at a goal) or
+;;; A conditional plan is either nil (the empty plan, used at a goal) or
 ;;; a list (action outcomes), where outcomes is an alist from each state the
 ;;; action may lead to, to the conditional plan to follow in that state.
 
