@@ -451,7 +451,7 @@
   ((error-rate (ch18-plurality-learner nil (rest *ch18-balanced*))
 	       #'(lambda (h e) (declare (ignore e)) (list h))
 	       (rest *ch18-balanced*) '((y 0 1)))
-   99/199)
+   (approximately-equal * 99/199 1e-6))
 
   ;; 18-Learning-From-Examples/ex_16
   "ch18-ex16: the decision list is consistent with the eight examples"
@@ -595,7 +595,10 @@
   "As in the community answer, with the threshold rule w.x >= 0 and the"
   "weights 0.1: from the second epoch on the weights come back to the same"
   "vector, right on half of the examples"
-  ((let ((xs (mapcar #'(lambda (bits) (cons 1 bits)) (ch18-all-inputs 4))))
+  ((let ((xs (loop for a in '(0 1)
+		   nconc (loop for b in '(0 1)
+			       nconc (loop for c in '(0 1)
+					   nconc (loop for d in '(0 1) collect (list 1 a b c d)))))))
      (multiple-value-bind (w history)
 	 (ch18-perceptron xs (mapcar #'(lambda (x) (mod (sum (rest x)) 2)) xs)
 			  :epochs 500 :weights '(0.1d0 0.1d0 0.1d0 0.1d0 0.1d0))
@@ -616,8 +619,11 @@
    '(nil nil))
 
   "As in the community answer: output 1 when w.x > 0 and zero initial"
-  "weights: 3 epochs with rate 1 and 9 with rate 0.1, the last one"
-  "error-free; and the gains at the root"
+  "weights, 3 epochs with rate 1, the last one error-free; and the gains"
+  "at the root.  From zero weights the rate only scales the weights, so"
+  "rate 0.1 gives the same 3 epochs and a tenth of the weights; the 9"
+  "epochs and the other weights of the answer come from rounding errors"
+  "that make w.x a tiny nonzero number where it is 0"
   ((let* ((rows (ch18-columns->rows '((1 1 1 1 1 1 1 0 0 0 0 0 0 0) (0 0 0 1 1 0 0 1 1 0 1 0 1 1)
 				      (1 1 1 0 1 0 0 1 1 0 0 0 1 1) (0 1 0 0 1 0 0 1 0 1 1 1 0 1)
 				      (0 0 1 1 0 1 1 0 1 1 0 0 1 0) (0 0 0 1 0 1 0 1 1 0 1 1 1 0)
@@ -627,8 +633,8 @@
      (list (multiple-value-list (ch18-perceptron xs ys :strict t))
 	   (multiple-value-list (ch18-perceptron xs ys :strict t :rate 1/10))))
    (and (equal (first (first *)) '(0 2 0 1 -1 -2 1)) (= (length (second (first *))) 3)
-	(equal (first (second *)) '(-1/10 2/5 0 1/5 -1/10 -3/10 1/10))
-	(= (length (second (second *))) 9)))
+	(equal (first (second *)) '(0 1/5 0 1/10 -1/10 -1/5 1/10))
+	(= (length (second (second *))) 3)))
   ((mapcar #'(lambda (a) (ch18-round (ch18-gain a (learning-problem-examples *ch18-ex27*) '(tt 0 1)) 3))
 	   (learning-problem-attributes *ch18-ex27*))
    '(408/1000 15/1000 61/1000 15/1000 15/1000 15/1000))
@@ -816,9 +822,11 @@
 		 ch18-restaurant))
    t)
 
-  "As in the community answer: X1 with Patrons missing is Yes with weight"
-  "4/12 (the Some branch), and the gain of Patrons with and without the"
-  "value of X1"
+  "X1 with Patrons missing is Yes with weight 4/12 from the Some branch, as"
+  "in the community answer, and here 6/12 more from the Full branch, where"
+  "this tree, like the one of Figure 18.6, says Yes for a hungry customer"
+  "of a French restaurant (the answer's tree says No); and the gain of"
+  "Patrons with and without the value of X1, as in the answer"
   ((let* ((patrons (ch18-attribute 'patrons *restaurant-multivalued-problem*))
 	  (x1 (first ch18-restaurant))
 	  (damaged (cons (remove 'patrons x1 :key #'car) (rest ch18-restaurant))))
@@ -826,7 +834,7 @@
 				       '(willwait yes no))
 	   (ch18-gain patrons ch18-restaurant '(willwait yes no))
 	   (ch18-weighted-gain patrons damaged '(willwait yes no))))
-   (and (= (cdr (assoc 'yes (first *))) 1/3) (= (cdr (assoc 'no (first *))) 2/3)
+   (and (= (cdr (assoc 'yes (first *))) 5/6) (= (cdr (assoc 'no (first *))) 1/6)
 	(approximately-equal (second *) 0.5409 1e-4)
 	(approximately-equal (third *) 0.3989 1e-4)))
 

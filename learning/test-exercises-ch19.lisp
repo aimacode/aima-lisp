@@ -165,5 +165,6 @@
   ((some #'(lambda (e) (ch19-covered-p ch19-clauses e ch19-background)) ch19-negative) nil)
   "As in the community answer: 10 people, 20 positive pairs, and Parent(x,"
   "y) the body of the first clause"
-  ((list (length (ch19-people)) (length ch19-positive) (first ch19-clauses)) 0)
+  ((list (length (ch19-people)) (length ch19-positive) (first ch19-clauses))
+   '(10 20 ((ancestor ?x ?y) (parent ?x ?y))))
   )
