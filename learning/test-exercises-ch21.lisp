@@ -310,6 +310,57 @@
 		   (setf (gethash key theta) old)))))
     (values theta best)))
 
+;;; Exercise 21.9: tic-tac-toe between player functions (game state) -> move
+
+(defun ch21-play-ttt (game x-player o-player)
+  "Play GAME to the end; return its utility for X."
+  (let ((state (game-initial-state game)))
+    (loop until (game-over? game state)
+          do (setf state (make-move game state
+                                    (funcall (if (eq (current-player state) 'X)
+                                                 x-player
+                                                 o-player)
+                                             game state))))
+    (getf (game-state-scores state) 'X 0)))
+
+(defun ch21-random-ttt-player (game state)
+  (random-element (legal-moves game state)))
+
+(defun ch21-ttt-losses (game player games)
+  "The numbers of games, out of GAMES each, that PLAYER loses as X and as O
+  against the random player."
+  (list (loop repeat games
+              count (< (ch21-play-ttt game player #'ch21-random-ttt-player) 0))
+        (loop repeat games
+              count (> (ch21-play-ttt game #'ch21-random-ttt-player player) 0))))
+
+(defun ch21-self-play (seed)
+  "Train the linear evaluation by TD self-play from the random state SEED;
+  return the seed, the weights, and the losses of the learned and of the
+  untrained depth-2 players against the random player."
+  (ch21-seed seed)
+  (let* ((game (make-ttt-game))
+         (weights (td-self-play game #'ttt-linear-features
+                                :episodes 1500 :alpha 0.02))
+         (learned (linear-evaluation-player weights #'ttt-linear-features 2))
+         (untrained (linear-evaluation-player (make-list 8 :initial-element 0)
+                                              #'ttt-linear-features 2)))
+    (ch21-seed seed)
+    (list seed weights
+          (ch21-ttt-losses game learned 100)
+          (ch21-ttt-losses game untrained 100))))
+
+(defun ch21-self-play-ok-p (result)
+  "The centre is worth having for X, a pair of the player to move wins, the
+  learned player never loses as X, and it loses fewer games than the
+  untrained one."
+  (destructuring-bind (seed weights learned untrained) result
+    (declare (ignore seed))
+    (and (> (nth 2 weights) 0) (> (nth 2 weights) (nth 3 weights))
+         (< (nth 7 weights) 0) (> (nth 4 weights) 0)
+         (= (first learned) 0)
+         (< (reduce #'+ learned) (reduce #'+ untrained)))))
+
 (deftest exercises-ch21
   "Test the exercises of chapter 21"
 
@@ -418,4 +469,10 @@
    (destructuring-bind (theta best) *
      (and (> best (+ ch21-initial 0.3))
 	  (= best (ch21-policy-value theta ch21-scenarios)))))
+
+  ;; 21-Reinforcement-Learning/ex_9
+  "ch21-ex09: TD self-play learns a linear tic-tac-toe evaluation that"
+  "never loses as X to the random player, from 3 seeds"
+  ((mapcar #'ch21-self-play '(9 10 11))
+   (every #'ch21-self-play-ok-p *))
   )
