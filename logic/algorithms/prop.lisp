@@ -29,7 +29,7 @@
 (defmethod retract ((kb prop-kb) sentence)
   "Remove a sentence from a knowledge base."
   ;; This only retracts sentences that were explicitly told to the kb.
-  (deletef sentence (args (prop-kb-sentence kb)) :test #'equal)
+  (deletef (logic sentence) (args (prop-kb-sentence kb)) :test #'equal)
   t)
 
 ;;;; Other Useful Top-Level Functions
