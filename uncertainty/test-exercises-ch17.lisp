@@ -384,6 +384,52 @@
   "Three-finger Morra: each player shows 1 to 3 fingers and guesses the
   other's; who alone guesses right wins the total.")
 
+;;; The game of the line (Figure 5.17) on N squares, as a two-player
+;;; sequential decision problem: a state is (a b turn), with A starting on
+;;; square 1 and B on square N; a player moves one square left or right,
+;;; jumping over the other player if adjacent.  A wins on reaching N, B on
+;;; reaching 1.
+
+(defun ch17-line-reward (s n)
+  (cond ((= (first s) n) 1) ((= (second s) 1) -1) (t 0)))
+
+(defun ch17-line-moves (s n)
+  (destructuring-bind (a b turn) s
+    (unless (or (= a n) (= b 1))
+      (let ((me (if (eq turn 'a) a b))
+            (other (if (eq turn 'a) b a)))
+        (loop for d in '(-1 1)
+              for to = (let ((to (+ me d))) (if (= to other) (+ to d) to))
+              when (<= 1 to n)
+                collect (if (eq turn 'a) (list to b 'b) (list a to 'a)))))))
+
+(defun ch17-line-states (n)
+  (loop for a from 1 to n
+        append (loop for b from 1 to n
+                     unless (= a b)
+                       append (list (list a b 'a) (list a b 'b)))))
+
+(defun ch17-line-value-iteration (n &optional (max-iterations 1000))
+  "Two-player value iteration: A maximises and B minimises over the
+  successors; returns the utilities (an EQUAL hash table) at the fixed point,
+  and the number of sweeps."
+  (let ((states (ch17-line-states n))
+        (U (make-hash-table :test #'equal)))
+    (dolist (s states) (setf (gethash s U) (ch17-line-reward s n)))
+    (loop for sweep from 1 to max-iterations
+          do (let ((U1 (make-hash-table :test #'equal)) (delta 0))
+               (dolist (s states)
+                 (let ((next (mapcar #'(lambda (s2) (gethash s2 U))
+                                     (ch17-line-moves s n))))
+                   (setf (gethash s U1)
+                         (cond ((null next) (ch17-line-reward s n))
+                               ((eq (third s) 'a) (reduce #'max next))
+                               (t (reduce #'min next))))
+                   (setf delta (max delta (abs (- (gethash s U1) (gethash s U)))))))
+               (setf U U1)
+               (when (zerop delta) (return (values U sweep))))
+          finally (return (values U nil)))))
+
 (deftest exercises-ch17
   "Test the exercises of chapter 17"
 
@@ -639,4 +685,20 @@
   ((iterated-dominance ch17-politicians ch17-fed)
    (equal * (list (mapcar #'first ch17-equilibria)
                   (mapcar #'second ch17-equilibria))))
+
+  ;; 17-Making-Complex-Decision/ex_9
+  "ch17-ex09: two-player value iteration on the line game: the minimax result"
+  ((loop for n from 3 to 6
+         collect (multiple-value-bind (U sweeps) (ch17-line-value-iteration n)
+                   (let* ((start (list 1 n 'a))
+                          (best (the-biggest #'(lambda (s2) (gethash s2 U))
+                                             (ch17-line-moves start n))))
+                     (list n sweeps (gethash start U) (gethash best U)))))
+   (every #'(lambda (row)
+              (destructuring-bind (n sweeps value best-value) row
+                (and sweeps                     ; a fixed point is reached
+                     (= value (if (evenp n) 1 -1))
+                     ;; the greedy move at the start keeps that value
+                     (= best-value value))))
+          *))
   )

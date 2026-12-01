@@ -152,6 +152,127 @@
 (defun ch16-coin-utility (a s)
   (if (eq a (if (member s '(hh tt)) 'same 'different)) 1 0))
 
+;;; The airport-siting model: three sites A, B and C; the chance nodes
+;;; AirTraffic, Litigation and Construction are shared, and each site has
+;;; its own CPTs for the outcomes Noise and Deaths (given AirTraffic) and
+;;; Cost (given Litigation and Construction), all Boolean (T = high).  The
+;;; numbers are chosen by the test; PARAMS is an alist from entry names to
+;;; probabilities, so that one entry at a time can be perturbed.
+
+(defparameter *ch16-airport-params*
+  '(((at) . 1/2) ((lit) . 3/10) ((con) . 2/5)
+    ((a noise t) . 9/10) ((a noise nil) . 3/5)
+    ((a deaths t) . 1/50) ((a deaths nil) . 1/100)
+    ((a cost t t) . 1/2) ((a cost t nil) . 3/10)
+    ((a cost nil t) . 2/5) ((a cost nil nil) . 1/10)
+    ((b noise t) . 1/2) ((b noise nil) . 1/5)
+    ((b deaths t) . 3/100) ((b deaths nil) . 1/50)
+    ((b cost t t) . 7/10) ((b cost t nil) . 1/2)
+    ((b cost nil t) . 3/5) ((b cost nil nil) . 3/10)
+    ((c noise t) . 3/10) ((c noise nil) . 1/10)
+    ((c deaths t) . 1/20) ((c deaths nil) . 3/100)
+    ((c cost t t) . 9/10) ((c cost t nil) . 7/10)
+    ((c cost nil t) . 4/5) ((c cost nil nil) . 1/2)))
+
+(defparameter *ch16-airport-weights* '(10 200 40)
+  "The disutility of high noise, deaths and cost.")
+
+(defun ch16-param (params &rest key)
+  (cdr (assoc key params :test #'equal)))
+
+(defun ch16-perturb (params key delta)
+  "A copy of PARAMS with the entry KEY increased by DELTA."
+  (mapcar #'(lambda (entry)
+              (if (equal (car entry) key)
+                  (cons key (+ (cdr entry) delta))
+                entry))
+          params))
+
+(defun ch16-airport-net (params site)
+  (flet ((p (&rest key) (apply #'ch16-param params site key)))
+    (bayes-net
+     `((airtraffic () ,(ch16-param params 'at))
+       (litigation () ,(ch16-param params 'lit))
+       (construction () ,(ch16-param params 'con))
+       (noise (airtraffic) (((t) . ,(p 'noise t)) ((nil) . ,(p 'noise nil))))
+       (deaths (airtraffic) (((t) . ,(p 'deaths t)) ((nil) . ,(p 'deaths nil))))
+       (cost (litigation construction)
+             (((t t) . ,(p 'cost t t)) ((t nil) . ,(p 'cost t nil))
+              ((nil t) . ,(p 'cost nil t)) ((nil nil) . ,(p 'cost nil nil))))))))
+
+(defun ch16-joint (variables e bn)
+  "The joint posterior of VARIABLES given E, as a list of (event . p),
+  by the chain rule over ENUMERATION-ASK."
+  (if (null variables)
+      (list (cons nil 1))
+    (loop for (value . p) in (enumeration-ask (first variables) e bn)
+          append (mapcar #'(lambda (pair)
+                             (cons (cons (cons (first variables) value) (car pair))
+                                   (* p (cdr pair))))
+                         (ch16-joint (rest variables)
+                                     (extend-event e (first variables) value)
+                                     bn)))))
+
+(defun ch16-airport-utility (weights event)
+  (- (loop for w in weights
+           for v in '(noise deaths cost)
+           sum (if (event-value v event) w 0))))
+
+(defun ch16-site-eu (params weights site &optional e)
+  "Expected utility of SITE given E, in the outcome-utility form."
+  (loop for (event . p) in (ch16-joint '(noise deaths cost) e
+                                       (ch16-airport-net params site))
+        sum (* p (ch16-airport-utility weights event))))
+
+(defun ch16-site-eu-by-hand (params weights site)
+  "The same, from the marginals of the outcomes written out."
+  (flet ((p (&rest key) (apply #'ch16-param params key)))
+    (let ((at (p 'at)) (l (p 'lit)) (c (p 'con)))
+      (- (+ (* (first weights) (+ (* at (p site 'noise t))
+                                  (* (- 1 at) (p site 'noise nil))))
+            (* (second weights) (+ (* at (p site 'deaths t))
+                                   (* (- 1 at) (p site 'deaths nil))))
+            (* (third weights)
+               (+ (* l c (p site 'cost t t)) (* l (- 1 c) (p site 'cost t nil))
+                  (* (- 1 l) c (p site 'cost nil t))
+                  (* (- 1 l) (- 1 c) (p site 'cost nil nil)))))))))
+
+(defun ch16-best-site (eu-fn)
+  (the-biggest eu-fn '(a b c)))
+
+(defun ch16-airport-meu (params weights e)
+  (reduce #'max (mapcar #'(lambda (s) (ch16-site-eu params weights s e))
+                        '(a b c))))
+
+(defun ch16-airport-vpi (params weights variable &optional e)
+  "The value of perfect information of a chance node given E."
+  (- (loop for (value . p) in (enumeration-ask variable e
+                                               (ch16-airport-net params 'a))
+           sum (* p (ch16-airport-meu params weights
+                                      (extend-event e variable value))))
+     (ch16-airport-meu params weights e)))
+
+(defun ch16-action-utility-eu (params weights site)
+  "Expected utility of SITE in the action-utility form: U(site, roots) sums
+  the outcomes out given the roots, and the roots are then summed out."
+  (let ((net (ch16-airport-net params site)))
+    (loop for (roots . p) in (ch16-joint '(airtraffic litigation construction)
+                                         nil net)
+          sum (* p (loop for (event . q) in (ch16-joint '(noise deaths cost)
+                                                        roots net)
+                         sum (* q (ch16-airport-utility weights event)))))))
+
+(defun ch16-sensitivities (params weights site delta)
+  "For each CPT entry, the change of the expected utility of SITE when the
+  entry is increased by DELTA, as a list of (key . change)."
+  (let ((eu0 (ch16-site-eu params weights site)))
+    (mapcar #'(lambda (entry)
+                (cons (car entry)
+                      (- (ch16-site-eu (ch16-perturb params (car entry) delta)
+                                       weights site)
+                         eu0)))
+            params)))
+
 (deftest exercises-ch16
   "Test the exercises of chapter 16"
 
@@ -245,4 +366,71 @@
        (list (- (vpi (list second-coin)) (vpi nil))
              (- (vpi (list first-coin second-coin)) (vpi (list first-coin))))))
    (< (first *) (second *)))
+
+  ;; 16-Making-Simple-Decisions/ex_22
+  "ch16-ex22: airport siting, the best site, tripling the noise weight, VPIs"
+  ((mapcar #'(lambda (s) (ch16-site-eu *ch16-airport-params*
+                                       *ch16-airport-weights* s))
+           '(a b c))
+   (equal * (mapcar #'(lambda (s) (ch16-site-eu-by-hand *ch16-airport-params*
+                                                        *ch16-airport-weights* s))
+                    '(a b c))))
+  ((setq ch16-heavy-noise (cons (* 3 (first *ch16-airport-weights*))
+                                (rest *ch16-airport-weights*))))
+  ((list (ch16-best-site #'(lambda (s) (ch16-site-eu *ch16-airport-params*
+                                                     *ch16-airport-weights* s)))
+         (ch16-best-site #'(lambda (s) (ch16-site-eu *ch16-airport-params*
+                                                     ch16-heavy-noise s))))
+   (and (equal * (list (ch16-best-site
+                        #'(lambda (s) (ch16-site-eu-by-hand
+                                       *ch16-airport-params*
+                                       *ch16-airport-weights* s)))
+                       (ch16-best-site
+                        #'(lambda (s) (ch16-site-eu-by-hand
+                                       *ch16-airport-params*
+                                       ch16-heavy-noise s)))))
+        (not (eq (first *) (second *)))))
+  ((mapcar #'(lambda (v) (ch16-airport-vpi *ch16-airport-params*
+                                           *ch16-airport-weights* v))
+           '(airtraffic litigation construction))
+   (every #'(lambda (vpi) (>= vpi 0)) *))
+  ((mapcar #'(lambda (v) (ch16-airport-vpi *ch16-airport-params*
+                                           ch16-heavy-noise v))
+           '(airtraffic litigation construction))
+   (every #'(lambda (vpi) (>= vpi 0)) *))
+
+  ;; 16-Making-Simple-Decisions/ex_18
+  "ch16-ex18: the action-utility airport diagram chooses the same site"
+  ((mapcar #'(lambda (s) (ch16-action-utility-eu *ch16-airport-params*
+                                                 *ch16-airport-weights* s))
+           '(a b c))
+   (equal * (mapcar #'(lambda (s) (ch16-site-eu *ch16-airport-params*
+                                                *ch16-airport-weights* s))
+                    '(a b c))))
+  ((ch16-best-site #'(lambda (s) (ch16-action-utility-eu *ch16-airport-params*
+                                                         *ch16-airport-weights* s)))
+   (eq * (ch16-best-site #'(lambda (s) (ch16-site-eu *ch16-airport-params*
+                                                     *ch16-airport-weights* s)))))
+
+  ;; 16-Making-Simple-Decisions/ex_19
+  "ch16-ex19: the CPT entry to which the best site's utility is most sensitive"
+  ((setq ch16-best (ch16-best-site
+                    #'(lambda (s) (ch16-site-eu *ch16-airport-params*
+                                                *ch16-airport-weights* s)))))
+  ((setq ch16-changes (ch16-sensitivities *ch16-airport-params*
+                                          *ch16-airport-weights* ch16-best 1/100)))
+  "The expected utility is linear in each entry:"
+  ((ch16-sensitivities *ch16-airport-params* *ch16-airport-weights* ch16-best 1/50)
+   (every #'(lambda (d2 d1) (= (cdr d2) (* 2 (cdr d1)))) * ch16-changes))
+  "Only the shared roots and the chosen site's own entries matter:"
+  ((remove-if #'(lambda (change)
+                  (or (null (cdar change)) (eq (caar change) ch16-best)))
+              ch16-changes)
+   (every #'(lambda (change) (zerop (cdr change))) *))
+  "The most sensitive entry is one of the chosen site's Deaths entries,
+  whose change is weighted by the large death disutility:"
+  ((car (the-biggest #'(lambda (change) (abs (cdr change))) ch16-changes))
+   (and (eq (first *) ch16-best) (eq (second *) 'deaths)))
+  ((reduce #'max (mapcar #'(lambda (change) (abs (cdr change))) ch16-changes))
+   (> * 0))
   )

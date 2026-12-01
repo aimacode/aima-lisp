@@ -163,6 +163,46 @@
   s^2 + sx s - sx sz = 0."
   (/ (+ (- sigma-x) (sqrt (+ (* sigma-x sigma-x) (* 4 sigma-x sigma-z)))) 2))
 
+;;; Variable elimination in a given order, reporting the size (in
+;;; variables) of the largest factor formed
+
+(defun ch15-eliminate (query e bn order)
+  "P(QUERY = T | E) by eliminating the variables of ORDER in that order,
+  and the number of variables of the largest factor formed."
+  (let ((factors (mapcar #'(lambda (node) (make-bn-factor node e))
+                         (bayes-net-nodes bn)))
+        (largest 0))
+    (dolist (v order)
+      (setf largest
+            (max largest
+                 (length (remove-duplicates
+                          (loop for f in factors
+                                when (member v (factor-variables f))
+                                  append (factor-variables f))))))
+      (setf factors (sum-out v factors)))
+    (let* ((product (pointwise-product factors))
+           (p-true (factor-value product (list (cons query t))))
+           (p-false (factor-value product (list (cons query nil)))))
+      (values (/ p-true (+ p-true p-false)) largest))))
+
+(defun ch15-umbrella-orders (k)
+  "Elimination of Rain_0 ... Rain_k-1 in forward and in backward order on
+  the umbrella DBN unrolled for K slices, with the umbrella seen every day:
+  the two posteriors of Rain_k, the one of ELIMINATION-ASK, and the two
+  largest factor sizes."
+  (let* ((bn (dbn-unroll *umbrella-dbn* k))
+         (query (dbn-slice-variable 'rain k))
+         (e (loop for i from 1 to k
+                  collect (cons (dbn-slice-variable 'umbrella i) t)))
+         (order (loop for i from 0 below k
+                      collect (dbn-slice-variable 'rain i))))
+    (multiple-value-bind (p-forward size-forward) (ch15-eliminate query e bn order)
+      (multiple-value-bind (p-backward size-backward)
+          (ch15-eliminate query e bn (reverse order))
+        (list p-forward p-backward
+              (probability-of t (elimination-ask query e bn))
+              size-forward size-backward)))))
+
 (deftest exercises-ch15
   "Test the exercises of chapter 15"
 
@@ -289,4 +329,17 @@
                                      1e-6)))
           '((1d0 1d0) (2d0 1d0) (1d0 4d0) (0.5d0 3d0) (0.01d0 1d0)))
    t)
+
+  ;; 15-Probabilistic-Reasoning-Over-Time/ex_20
+  "ch15-ex20: forward and backward elimination orders on the umbrella DBN"
+  ((mapcar #'ch15-umbrella-orders '(3 4 5 6))
+   (every #'(lambda (row)
+              (destructuring-bind (pf pb pe sf sb) row
+                (and (approximately-equal pf pb 1e-5)
+                     (approximately-equal pf pe 1e-5)
+                     ;; the largest factor does not grow with the slices
+                     (= sf (fourth (first *)))
+                     (= sb (fifth (first *)))
+                     (<= sf 3) (<= sb 3))))
+          *))
   )
