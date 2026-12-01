@@ -32,7 +32,7 @@
 			      :weights (random-weights (1+ (car sizes)) -0.5 +0.5)
 			      :g g :dg dg)
 		   l))
-	   (cons l (make-connected-nn (cdr sizes) l)))))
+	   (cons l (make-connected-nn (cdr sizes) l g dg)))))
 
 
 (defun step-function (threshold x)
