@@ -500,6 +500,7 @@
 
   "As in the community answer (in the answer's coordinates, the book's"
   "minus one)"
+  ((ch17-propagate (list (cons '(1 1) 1)) '(right right right up up) *4x3-mdp*) 0)
   ((ch17-dist-matches-p (ch17-propagate (list (cons '(1 1) 1)) '(right right right up up) *4x3-mdp*)
 			'(((1 1) . 0.00854) ((1 2) . 0.01076) ((1 3) . 0.0826) ((2 1) . 0.06883)
 			  ((2 3) . 0.0181) ((3 1) . 0.01547) ((3 2) . 0.0672) ((3 3) . 0.2113)
@@ -898,7 +899,7 @@
      (list (refuse 1/5) (testify 1/5) (ch17-round (refuse 1/20) 3) (ch17-round (testify 1/20) 3)
 	   (ch17-bisect #'(lambda (x) (- (refuse x) (testify x))) 0.01d0 0.9d0)))
    (and (equal (subseq * 0 4) '(-5/4 -5/4 -1053/1000 -263/1000))
-	(approximately-equal (fifth *) 0.2 1e-9)))
+	(approximately-equal (fifth *) 0.2d0 1d-9)))
 
   ;; 17-Making-Complex-Decision/ex_25
   "ch17-ex25: as in the community answer, the expected points of the home"
