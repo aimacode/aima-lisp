@@ -34,4 +34,14 @@
                                              robot-motion range-sensor robot-map particles)))
   ((/ (count-if #'(lambda (s) (and (= (first s) 9) (= (second s) 9))) particles) 5000.0)
    (> * 0.5))
+    "Edge cases: one particle stays one particle; with evidence impossible"
+  "everywhere, the particles are resampled uniformly and keep their number."
+  ((length (monte-carlo-localization '((0 0) 0) '(5 6 2 9) 1
+                                     robot-motion range-sensor robot-map))
+   1)
+  ((length (monte-carlo-localization '((0 0) 0) '(50 50 50 50) 20
+                                     robot-motion range-sensor robot-map))
+   20)
+  "A robot in an obstacle senses range 0 in every direction."
+  ((loop for j below 4 collect (grid-ray-cast j '(4 1 0) robot-map)) '(0 0 0 0))
   )

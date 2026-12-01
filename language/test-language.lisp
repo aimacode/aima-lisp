@@ -171,4 +171,33 @@ this truth is so well fixed in the minds of the surrounding families, that he is
 considered the rightful property of some one or other of their daughters.")))
    ((permutation-decode (substitute-letters plaintext "gqxobfvkjnzmdiwuacyptlersh") flatland)
     (> (/ (count t (map 'list #'char= * plaintext)) (length plaintext)) 0.95))
+      "Edge cases: an empty text is segmented into no words, with probability"
+   "1; a text of unknown letters has probability 0 but is still covered."
+   ((multiple-value-list (viterbi-segment "" (make-ngram-model 1 corpus-words))) '(nil 1))
+   ((multiple-value-list (viterbi-segment "qqq" (make-ngram-model 1 corpus-words)))
+    (destructuring-bind (words p) *
+      (and (zerop p) (string= (apply #'concatenate 'string words) "qqq"))))
+   "An n-gram model of fewer than n words counts nothing; an unseen prefix"
+   "has no successors."
+   ((ngram-model-total (make-ngram-model 3 '("a" "b"))) 0)
+   ((ngram-probability (make-ngram-model 3 '("a" "b")) '("a" "b" "c")) 0)
+   ((ngram-conditional-probability (make-ngram-model 2 corpus-words) '("zebra") "is") 0)
+   ((ngram-model-total (make-ngram-char-model 2 nil)) 0)
+   "The empty sentence has no parse; an unknown word takes the categories"
+   "for unknown words."
+   ((chart-parses nil *E0*) nil)
+   ((chart-parses '(I smell a zorp) *E0*)
+    (and * (every #'(lambda (tree) (equal (car (last (car (last (car (last tree))))))
+                                          '(NOUN ZORP)))
+                  *)))
+   "CYK: a single word is no sentence of this grammar, and an unknown word"
+   "has no lexical rules."
+   ((multiple-value-list (cyk-best-parse '(robot) *e-prob-chomsky*)) '(nil 0))
+   ((pcfg-lexical-rules *e-prob-chomsky* 'zorp) nil)
+   "A query of stopwords only finds nothing."
+   ((ir-query unix-consultant "the a of") nil)
+   "Ciphers: shifting by 0 or 26 is the identity; the canonical empty text."
+   ((shift-encode "abc z" 0) "abc z")
+   ((shift-encode "abc z" 26) "abc z")
+   ((canonical-text "  ,;  ") "")
    )

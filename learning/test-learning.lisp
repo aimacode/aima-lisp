@@ -1,4 +1,7 @@
 (deftest learning
+  "A fixed seed makes the stochastic examples below independent of the"
+  "tests of the other systems, which run before."
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 18)) t))
   ((setq p *restaurant-boolean-problem*))
   ((setq e (learning-problem-examples p) 
          g (learning-problem-goals p)))
@@ -350,10 +353,13 @@
   ((hmm-log-likelihood (baum-welch umbrella umbrella-days :iterations 1) umbrella-days)
    (> * (hmm-log-likelihood umbrella umbrella-days)))
   "A passive ADP agent learns the utilities of the random walk of the 4x3"
-  "world: U(4,3) = 1, and U(1,1) = -0.2911 for the true model."
+  "world: U(4,3) = 1, and U(1,1) = -0.2911 for the true model.  The seed"
+  "makes the trials independent of the tests that ran before."
   ((setq adp-u (make-hash-table :test #'equal)))
-  ((setq a (make-mdp-agent :name 'ADP :program (make-passive-adp-learner adp-u))))
-  ((setq e (make-mdp-environment :mdp *4x3-passive-mdp* :agents (list a) :epochs-left 100)))
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 22))
+	  (setq a (make-mdp-agent :name 'ADP :program (make-passive-adp-learner adp-u)))))
+  ((setq e (make-mdp-environment :mdp *4x3-passive-mdp* :agents (list a) :epochs-left 1000
+                                 :max-steps 1000000 :stream nil)))
   ((run-environment e))
   ((gethash '(4 3) adp-u) 1)
   ((gethash '(1 1) adp-u) (approximately-equal * -0.2911 0.15))
@@ -419,4 +425,88 @@
     plane)
    (> * 1))
   ((autoencoder-reconstruction-error (autoencoder-learning plane 2) plane) (< * 1e-3))
+
+  "Edge cases: decision trees with no examples return the default, with one"
+  "class or one example that class, and with no attributes the majority."
+  ((dtl nil '((a 0 1)) '(y 0 1) 1) 1)
+  ((dtl '(((y . 0) (a . 0)) ((y . 0) (a . 1))) '((a 0 1)) '(y 0 1)) 0)
+  ((dtl '(((y . 1) (a . 1))) '((a 0 1)) '(y 0 1)) 1)
+  ((dtl '(((y . 1) (a . 0)) ((y . 0) (a . 0)) ((y . 1) (a . 1))) nil '(y 0 1)) 1)
+  "A decision list for examples of one class is a single default test."
+  ((decision-list-learning 2 (make-learning-problem
+			      :attributes '((a 1 0)) :goals '((y 1 0))
+			      :examples '(((y . 1) (a . 0)) ((y . 1) (a . 1)))))
+   '((1) (0)))
+  ((dll 2 nil '((a 1 0)) '(y 1 0)) '((0)))
+  "AdaBoost stops at the first perfect stump."
+  ((setq perfect (make-learning-problem
+		  :attributes '((a 0 1) (b 0 1)) :goals '((y 0 1))
+		  :examples '(((y . 0) (a . 0) (b . 0)) ((y . 0) (a . 0) (b . 1))
+			      ((y . 1) (a . 1) (b . 1)) ((y . 1) (a . 1) (b . 0))))))
+  ((setq boosted (adaboost perfect #'stump-learning #'stump-predict 5)))
+  ((length (boosted-hypothesis-hypotheses boosted)) 1)
+  ((accuracy boosted #'boosted-predict (learning-problem-examples perfect)
+	     (learning-problem-goals perfect))
+   1.0)
+  "One learner alone in an ensemble, and one expert that is always right."
+  ((accuracy (ensemble-learning perfect (list (cons #'decision-tree-learning #'dtpredict)))
+	     #'ensemble-predict (learning-problem-examples perfect)
+	     (learning-problem-goals perfect))
+   1.0)
+  ((weighted-majority (list #'(lambda (e) (attribute-value '(a) e)))
+		      (learning-problem-examples perfect) '(y 0 1))
+   0)
+  "Determinations and FOIL with nothing to explain."
+  ((minimal-consistent-det nil '(pizza soda) '(party yes no)) nil)
+  ((foil nil (xy-bindings '((anne peter))) '(parent ?x ?y) *family-facts*) nil)
+  "Regression and classification from zero epochs keep the initial weights."
+  ((linear-regression-learning perfect :epochs 0) '(0 0 0))
+  ((logistic-predict (logistic-regression-learning perfect :epochs 0)
+		     (first (learning-problem-examples perfect))
+		     (learning-problem-attributes perfect))
+   (= * 1/2))
+  ((multiple-value-list (univariate-linear-regression '(0 1) '(5 7))) '(5 2))
+  "1-NN classifies a training example as itself; k larger than the data"
+  "takes the plurality of all the examples."
+  ((knn-predict (nearest-neighbors-learning perfect) '((a . 1) (b . 0))) '(1))
+  ((knn-predict (nearest-neighbors-learning perfect :k 10) '((a . 1) (b . 0)))
+   (member (first *) '(0 1)))
+  "Support vector regression with a tube wider than the data fits zero."
+  ((svr-predict (svr-learning '((0) (1) (2)) '(1 2 3) :epsilon 5) '(1))
+   (approximately-equal * 0 1e-6))
+  "Weighted replication: nothing for n = 0, never an element of weight 0."
+  ((weighted-replicate '(a b) '(1 1) 0) nil)
+  ((weighted-replicate '(a b) '(0 1) 3) '(b b b))
+  "Naive Bayes on one class always predicts it; an unseen value is smoothed."
+  ((setq one-class (naive-bayes-learning
+		    (make-learning-problem :attributes '((a 0 1)) :goals '((y 0 1))
+					   :examples '(((y . 1) (a . 0)) ((y . 1) (a . 0)))))))
+  ((list (nb-predict one-class '((a . 0))) (nb-predict one-class '((a . 1)))) '((1) (1)))
+  ((cdr (assoc 1 (cdr (assoc 'a (cdr (assoc 1 (nb-hypothesis-models one-class)))))))
+   1/4)
+  "A counting distribution that has seen nothing gives probability 0."
+  ((counting-probability (make-counting-distribution) 'a) 0)
+  "One cluster is the mean of all the points; EM with one component"
+  "estimates the frequencies of the features."
+  ((multiple-value-list (k-means '((0 0) (2 0) (1 3)) 1))
+   (destructuring-bind (centers assignment) *
+     (and (approximately-equal centers '((1 1))) (equal assignment '(0 0 0)))))
+  ((second (multiple-value-list (naive-bayes-em '((1 0) (1 1) (0 1) (1 1)) 1
+						:weights '(1) :theta '((0.5 0.5))
+						:max-iterations 1)))
+   (approximately-equal * '((0.75 0.75)) 1e-6))
+  "Pooling windows and kernels of size 1 are the identity; a kernel longer"
+  "than the input gives nothing; batch normalization of a constant"
+  "minibatch gives beta."
+  ((convolution-1d '(4 5 6) '(1)) '(4 5 6))
+  ((max-pooling-1d '(4 5 6) 1) '(4 5 6))
+  ((convolution-1d '(1 2) '(1 1 1)) nil)
+  ((batch-normalize '(5 5 5) :beta 2) (approximately-equal * '(2 2 2) 1e-9))
+  "Zero epochs of gradient descent and Adam return the initial parameters."
+  ((stochastic-gradient-descent line-gradient '(1 1) line :epochs 0) '(1 1))
+  ((adam line-gradient '(1 1) line :epochs 0) '(1 1))
+  "A network with no layer above the inputs, and an empty data set."
+  ((make-connected-nn '(3)) nil)
+  ((format nil "~A" (make-learning-problem))
+   "#<LEARNING-PROBLEM with 0 examples and 0 attributes>")
   )
