@@ -20,7 +20,9 @@
 	 (setf next (the-smallest-random-tie #'node-h-cost successors)))
        (when (or (null successors)
 		 (funcall stopping-criterion current next))
-	 (return (values (goal-test problem current) current)))
+	 (return (values (when (goal-test problem (node-state current))
+			   current)
+			 current)))
        (setf current next)))))
 
 (defun stochastic-hill-climbing-search (problem)
@@ -74,7 +76,8 @@
     (for time = 1 to infinity do
 	 (setf temp (funcall schedule time))
 	 (when (or (= temp 0) (null successors))
-	   (RETURN (values (goal-test problem best) best)))
+	   (RETURN (values (when (goal-test problem (node-state best)) best)
+			   best)))
 	 (when (< (node-h-cost current) (node-h-cost best))
 	   (setf best current))
 	 (setf next (random-element successors))
