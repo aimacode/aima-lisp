@@ -119,6 +119,139 @@
   (remove-if-not #'(lambda (loc) (find-object-if #'dirt-p loc env))
 		 (ch02-room-squares)))
 
+;;; The agent of exercise 2.15: a reflex agent with state that uses only the
+;;; dirt and bump percepts.  It keeps its position relative to the start by
+;;; dead reckoning and explores depth first, trying right, left, up and down
+;;; in this order, and its headings (U R D L) are clockwise.
+
+(defun ch02-bump-only-explorer ()
+  "The program of a depth-first explorer that sees only dirt and bumps."
+  (let ((pos '(0 0)) (heading 'R) (visited (list '(0 0))) (blocked nil)
+	(path nil) (pending nil) (plan nil)
+	(moves '((R 1 0) (L -1 0) (U 0 -1) (D 0 1)))
+	(order '(U R D L)))
+    (labels ((turn-towards (target)
+	       (let ((k (mod (- (position target order)
+				(position heading order))
+			     4)))
+		 (if (= k 3)
+		     (list '(turn left))
+		   (make-list k :initial-element '(turn right)))))
+	     (head-for (direction backtracking)
+	       (setf plan (append (turn-towards direction) (list 'forward))
+		     pending (list direction backtracking)))
+	     (new? (move)
+	       (let ((n (mapcar #'+ pos (rest move))))
+		 (not (or (member n visited :test #'equal)
+			  (member n blocked :test #'equal)))))
+	     (program (percept)
+	       (cond
+		((second percept) 'suck)
+		(plan
+		 (let ((action (pop plan)))
+		   (cond ((equal action '(turn right))
+			  (setf heading (elt order (mod (+ (position heading order)
+							   1)
+							4))))
+			 ((equal action '(turn left))
+			  (setf heading (elt order (mod (+ (position heading order)
+							   3)
+							4)))))
+		   action))
+		(t
+		 (when pending
+		   (destructuring-bind (direction backtracking) pending
+		     (setf pending nil)
+		     (let ((target (mapcar #'+ pos
+					   (rest (assoc direction moves)))))
+		       (if (first percept)
+			   (push target blocked)
+			 (progn (unless backtracking (push pos path))
+				(setf pos target)
+				(push target visited))))))
+		 (let ((next (find-if #'new? moves)))
+		   (cond (next (head-for (first next) nil)
+			       (program percept))
+			 ((null path) 'no-op)
+			 (t (let ((back (pop path)))
+			      (head-for (first (find (mapcar #'- back pos) moves
+						     :key #'rest :test #'equal))
+					t)
+			      (program percept)))))))))
+      #'program)))
+
+(defstructure (ch02-explorer-agent
+   (:include agent (program (ch02-bump-only-explorer))))
+  "The depth-first explorer of exercise 2.15.")
+
+(defparameter *ch02-layouts*
+  '((6 6 () ((2 2) (3 3) (1 4)))
+    (7 5 ((3 1) (3 2)) ((4 1) (2 3) (5 3)))
+    (8 6 ((2 2) (3 2) (5 3) (5 4)) ((4 3) (6 1) (1 4))))
+  "Rooms (width height inner-walls dirt), walls on the edges, with the y
+  axis pointing down as in the community answer; the agent starts in (1 1)
+  facing right.")
+
+(defun ch02-reachable (width height walls)
+  "The free squares of a room reachable from (1 1)."
+  (let ((seen (list '(1 1))) (frontier (list '(1 1))))
+    (loop while frontier do
+	  (let ((loc (pop frontier)))
+	    (dolist (d '((1 0) (-1 0) (0 1) (0 -1)))
+	      (let ((n (mapcar #'+ loc d)))
+		(unless (or (member n seen :test #'equal)
+			    (member n walls :test #'equal)
+			    (<= (first n) 0) (>= (first n) (- width 1))
+			    (<= (second n) 0) (>= (second n) (- height 1)))
+		  (push n seen)
+		  (push n frontier))))))
+    seen))
+
+(defun ch02-explore (layout)
+  "Run the explorer in LAYOUT; return the number of reachable squares and
+  the first step after which all are visited and no dirt is left.  A right
+  turn in the grid world goes from (1 0) to (0 -1), so the layout is
+  mirrored to keep the y axis of the answer pointing down."
+  (destructuring-bind (width height walls dirt) layout
+    (flet ((flip (loc) (list (first loc) (- height 1 (second loc)))))
+      (let* ((env (make-ch02-trace-world
+		   :size (@ width height) :stream nil
+		   :start (flip '(1 1)) :aspec '(ch02-explorer-agent)
+		   :bspec (cons '(at edge wall)
+				(mapcar #'(lambda (l) `(at ,(flip l) wall))
+					walls))
+		   :cspec (mapcar #'(lambda (l) `(at ,(flip l) dirt)) dirt)))
+	     (cells (ch02-reachable width height walls))
+	     (done nil))
+	(initialize env)
+	(loop for step from 1 to (* 16 (length cells))
+	      do (run-environment-step env)
+	      when (and (null done)
+			(null (set-difference
+			       cells
+			       (cons '(1 1) (mapcar #'flip (ch02-trace-world-visited
+							     env)))
+			       :test #'equal))
+			(notany #'(lambda (l)
+				    (find-object-if #'dirt-p (flip l) env))
+				dirt))
+	      do (setf done step))
+	(list (length cells) done)))))
+
+(defstructure (ch02-plan-agent
+   (:include agent
+    (program (let ((plan (list 'right 'suck 'left 'suck)))
+	       #'(lambda (percept)
+		   (declare (ignore percept))
+		   (if plan (pop plan) 'no-op))))))
+  "Goes to B first and sucks there, then back to A, then waits.")
+
+(defparameter *ch02-answer-order*
+  '((A clean clean) (B clean clean) (A clean dirty) (B clean dirty)
+    (A dirty clean) (B dirty clean) (A dirty dirty) (B dirty dirty))
+  "The 8 configurations (location status-of-A status-of-B) in the order of
+  the community answer.")
+
 (deftest exercises-ch02
   "Test the exercises of chapter 2"
 
@@ -130,6 +263,16 @@
 		 (ch02-best-score config 6)))
 	  (ch02-configurations))
    *)
+  "Over 1000 steps from A, as in the community answer"
+  ((mapcar #'(lambda (config)
+	       (ch02-score (ch02-run config 'simple-reflex-vacuum-agent
+				     :steps 1000)))
+	   '((A clean clean) (A dirty clean) (A clean dirty) (A dirty dirty)))
+   '(2000 2000 1999 1998))
+  "Going to B first when both are dirty scores 1996, as in the community"
+  "answer"
+  ((ch02-score (ch02-run '(A dirty dirty) 'ch02-plan-agent :steps 1000))
+   1996)
 
   ;; 2-Intelligent-Agent/ex_11
   "ch02-ex11: the score is one point per clean square per step"
@@ -142,6 +285,13 @@
   ((let ((env (ch02-run '(A dirty dirty) 'random-two-square-vacuum-agent)))
      (= (ch02-score env) (ch02-history-score env)))
    *)
+  "The reflex agent averages 1999.25 over the 8 configurations, as in the"
+  "community answer"
+  ((average (mapcar #'(lambda (config)
+			(ch02-score (ch02-run config 'simple-reflex-vacuum-agent
+					      :steps 1000)))
+		    (ch02-configurations)))
+   (= * 1999.25))
 
   ;; 2-Intelligent-Agent/ex_12
   "ch02-ex12: the reflex agent cleans every configuration"
@@ -152,6 +302,12 @@
   ((= (average (mapcar #'ch02-score ch02-envs))
       (average (mapcar #'ch02-history-score ch02-envs)))
    *)
+  "As in the community answer"
+  ((mapcar #'(lambda (config)
+	       (ch02-score (ch02-run config 'simple-reflex-vacuum-agent
+				     :steps 1000)))
+	   *ch02-answer-order*)
+   '(2000 2000 1999 2000 2000 1999 1998 1998))
 
   ;; 2-Intelligent-Agent/ex_13
   "ch02-ex13: with a move penalty the model-based agent stops moving"
@@ -205,4 +361,7 @@
    (null *))
   ((member '(3 3) (ch02-trace-world-visited ch02-env) :test #'equal)
    (null *))
+  "The depth-first explorer cleans the three rooms: (squares, steps), as in"
+  "the community answer"
+  ((mapcar #'ch02-explore *ch02-layouts*) '((16 36) (13 35) (20 79)))
   )
