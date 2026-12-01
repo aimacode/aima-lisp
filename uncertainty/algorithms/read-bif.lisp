@@ -109,6 +109,8 @@
       ;; Build the nodes, parents before children
       (let ((added nil) (nodes nil))
 	(labels ((add (variable)
+		   (unless (assoc variable domains)
+		     (error "BIF: ~A has no variable declaration" variable))
 		   (unless (member variable added)
 		     (destructuring-bind (parents cpt)
 			 (cdr (assoc variable specs))
