@@ -44,9 +44,10 @@
 
 (defun forward-planning (planning-problem &optional (algorithm 'A*-search))
   "Solve a planning problem by forward state-space search with ALGORITHM.
-  Return the plan (a list of action names) and the solution node."
+  Return the plan (a list of action names, nil when the initial state
+  satisfies the goal) and the solution node, or :FAIL and nil."
   (let ((node (funcall algorithm (make-forward-planning-problem planning-problem))))
-    (values (solution-actions node) node)))
+    (values (if node (solution-actions node) :fail) node)))
 
 ;;;; Backward (Regression) Search
 
@@ -114,6 +115,6 @@
 (defun backward-planning (planning-problem &optional (algorithm 'A*-search))
   "Solve a planning problem by backward state-space search with ALGORITHM.
   Return the plan (a list of action names, in execution order) and the
-  solution node."
+  solution node, or :FAIL and nil."
   (let ((node (funcall algorithm (make-backward-planning-problem planning-problem))))
-    (values (reverse (solution-actions node)) node)))
+    (values (if node (reverse (solution-actions node)) :fail) node)))

@@ -39,15 +39,12 @@
   "Find a shortest plan of at most T-MAX actions by translating PROBLEM into
   propositional satisfiability problems solved by SAT-SOLVER: SATPLAN gets
   the transition model of the reachable states, and the goal as a predicate
-  on them.  Return a list of action names, or :FAIL (nil when the initial
-  state already satisfies the goal)."
+  on them.  Return a list of action names (nil when the initial state
+  already satisfies the goal), or :FAIL."
   (multiple-value-bind (model initial) (planning-transition-model problem)
-    (if (planning-goal-test problem initial)
-	nil
-      (or (satplan initial model
-		   #'(lambda (state) (planning-goal-test problem state))
-		   t-max :sat-solver sat-solver)
-	  :fail))))
+    (satplan initial model
+	     #'(lambda (state) (planning-goal-test problem state))
+	     t-max :sat-solver sat-solver)))
 
 ;;;; Planning as Constraint Satisfaction
 
@@ -58,7 +55,7 @@
   initial state and the goal and, for each fluent and step, relate the
   fluent before the action, the action and the fluent after it: the
   preconditions, the effects and the frame axiom.  Return a list of action
-  names, or :FAIL."
+  names (nil when the initial state satisfies the goal), or :FAIL."
   (let* ((actions (planning-ground-actions problem))
 	 (fluents (planning-fluents actions))
 	 (initial (planning-problem-initial problem))
@@ -69,6 +66,9 @@
 			   (planning-holds-p literal initial)))
 		   (planning-problem-goal problem))
       (return-from csp-planning :fail))
+    ;; The plan of length 0 (SATPlan's loop starts from t = 0 [Fig. 7.22])
+    (when (planning-satisfies-p initial (planning-problem-goal problem))
+      (return-from csp-planning nil))
     (flet ((requirement (action fluent)
 	     ;; What the precondition of ACTION needs of FLUENT: T, NIL or :ANY
 	     (cond ((member fluent (action-schema-precond action) :test #'equal) t)
