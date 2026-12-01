@@ -23,14 +23,18 @@
   "Choose a move by running ITERATIONS playouts, each one selecting a leaf
   by UCB1 with exploration constant C, expanding it, simulating a random
   game from it and backing the result up the tree; return the move of the
-  most visited child of the root. [Fig. 5.11]"
+  most visited child of the root (with no playout, the first legal move;
+  at a terminal state, nil). [Fig. 5.11]"
   (let ((root (mcts-make-node state nil nil game)))
     (dotimes (i iterations)
       (let* ((leaf (mcts-select root c))
 	     (child (mcts-expand leaf game))
 	     (final (mcts-simulate (mcts-node-state child) game)))
 	(mcts-back-propagate child final)))
-    (mcts-node-move (the-biggest #'mcts-node-n (mcts-node-children root)))))
+    (let ((best (the-biggest #'mcts-node-n (mcts-node-children root))))
+      (if best
+	  (mcts-node-move best)
+	(first (mcts-node-untried root))))))
 
 (defun mcts-make-node (state parent move game)
   (make-mcts-node :state state :parent parent :move move

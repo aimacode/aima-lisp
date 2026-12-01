@@ -399,6 +399,8 @@ Expressions are used in Logic, and as actions for agents."
   #'(lambda (x) (funcall f (funcall g x))))
 
 (defun the-biggest (fn l)
+  ;; An empty L gives NIL without calling FN (the 1995 code called it on NIL)
+  (when (null l) (return-from the-biggest nil))
   (let ((biggest (first l))
 	(best-val (funcall fn (first l))))
     (dolist (x (rest l))
