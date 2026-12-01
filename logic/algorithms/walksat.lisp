@@ -12,8 +12,8 @@
 	 (model (make-hash-table :test #'equal)))
     (when (member nil clauses)		; an empty clause is never satisfied
       (return-from walksat nil))
-    (when (null clauses)		; nothing to satisfy
-      (return-from walksat t))
+    (when (null clauses)		; nothing to satisfy, but the model is
+      (return-from walksat (plusp max-flips))) ; checked inside the loop
     (dolist (s symbols)
       (setf (gethash s model) (zerop (random 2))))
     (flet ((true-clause? (clause)
