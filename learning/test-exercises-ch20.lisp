@@ -93,6 +93,15 @@
 		(log (sum (mapcar #'(lambda (w theta-i) (* w (feature-likelihood theta-i x)))
 				  weights theta))))))
 
+;;; Naive Bayes as the weak learner of AdaBoost, through weighted replication
+
+(defun ch20-weighted-naive-bayes (examples weights attributes goal)
+  "Naive Bayes trained on as many examples as given, replicated in
+  proportion to their WEIGHTS."
+  (naive-bayes-learning
+   (make-learning-problem :examples (weighted-replicate examples weights (length examples))
+			  :attributes attributes :goals (list goal))))
+
 (deftest exercises-ch20
   "Test the exercises of chapter 20"
 
@@ -187,4 +196,17 @@
 				     collect (/ (count 1 *ch20-candy-data* :key #'(lambda (x) (nth f x)))
 						(length *ch20-candy-data*)))
 			       1e-6))))
+
+  ;; 20-Learning-Probabilistic-Models/ex_5
+  "ch20-ex05: boosted naive Bayes does no worse than naive Bayes alone"
+  ((let* ((p *restaurant-multivalued-problem*)
+	  (e (learning-problem-examples p))
+	  (g (learning-problem-goals p))
+	  (single (accuracy (naive-bayes-learning p) #'nb-predict e g))
+	  (boosted (progn (ch20-seed 5)
+			  (accuracy (adaboost p #'ch20-weighted-naive-bayes #'nb-predict 5)
+				    #'boosted-predict e g))))
+     (list single boosted))
+   (destructuring-bind (single boosted) *
+     (and (> single 0.5) (> boosted 0.5) (>= boosted single))))
   )
