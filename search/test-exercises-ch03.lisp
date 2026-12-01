@@ -191,12 +191,18 @@
 		 (when solution (return (values solution cost)))
 		 (setf next (min next cost))))))))
 
+(defvar *ch03-iterations* 0
+  "The number of cost-limited searches done by the last call of
+  CH03-ITERATIVE-LENGTHENING-SEARCH.")
+
 (defun ch03-iterative-lengthening-search (problem)
   "Cost-limited searches with increasing limits: each new limit is the
   smallest path cost that exceeded the previous one."
-  (setf (problem-iterative? problem) t)
+  (setf (problem-iterative? problem) t
+	*ch03-iterations* 0)
   (let ((limit 0))
     (loop repeat 1000 do
+	  (incf *ch03-iterations*)
 	  (multiple-value-bind (solution next)
 	      (ch03-cost-limited-search problem (create-start-node problem)
 					limit)
@@ -207,11 +213,13 @@
 ;;;; Romania: tracing A*, two friends, heuristics
 
 (defstructure (ch03-traced-romanian-problem (:include romanian-problem))
-  "Records the f cost of each expanded node, latest first."
-  (fs nil))
+  "Records the f cost and the state of each expanded node, latest first."
+  (fs nil)
+  (states nil))
 
 (defmethod display-expand ((problem ch03-traced-romanian-problem) node)
-  (push (node-f-cost node) (ch03-traced-romanian-problem-fs problem)))
+  (push (node-f-cost node) (ch03-traced-romanian-problem-fs problem))
+  (push (node-state node) (ch03-traced-romanian-problem-states problem)))
 
 (defun ch03-romania-cost (from to)
   "The cost of the shortest road path, by uniform-cost graph search."
@@ -259,12 +267,15 @@
 (defparameter *ch03-knight-moves*
   '((1 2) (2 1) (2 -1) (1 -2) (-1 -2) (-2 -1) (-2 1) (-1 2)))
 
+(defvar *ch03-knight-board* 6
+  "The side of the board of the knights.")
+
 (defun ch03-knight-steps (square)
-  "The squares of the 6x6 board a knight reaches from SQUARE."
+  "The squares of the board a knight reaches from SQUARE."
   (loop for (dx dy) in *ch03-knight-moves*
 	for x = (+ (first square) dx)
 	for y = (+ (second square) dy)
-	when (and (< -1 x 6) (< -1 y 6))
+	when (and (< -1 x *ch03-knight-board*) (< -1 y *ch03-knight-board*))
 	collect (list x y)))
 
 (defun ch03-knight-distances (goal)
@@ -638,6 +649,158 @@
 		     (setf frontier (nconc frontier (list p))))))))
     (values costs seen)))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch03-reachable-count (problem)
+  "The number of states reachable from the initial state of PROBLEM."
+  (let ((seen (make-hash-table :test #'equal))
+	(frontier (list (problem-initial-state problem))))
+    (setf (gethash (problem-initial-state problem) seen) t)
+    (loop while frontier do
+	  (dolist (pair (successors problem (pop frontier)))
+	    (unless (gethash (cdr pair) seen)
+	      (setf (gethash (cdr pair) seen) t)
+	      (push (cdr pair) frontier))))
+    (hash-table-count seen)))
+
+(defun ch03-path-of-states? (problem states)
+  "Is each of STATES a successor of the one before it?"
+  (every #'(lambda (s1 s2)
+	     (member s2 (successors problem s1) :key #'cdr :test #'equal))
+	 states (rest states)))
+
+(defun ch03-factorial (n)
+  (if (< n 2) 1 (* n (ch03-factorial (- n 1)))))
+
+(defun ch03-with-8-puzzle-goal (goal fn)
+  "Call FN with GOAL as the goal of the 8-puzzle, then restore the goal."
+  (let ((old *8-puzzle-goal*))
+    (unwind-protect (progn (use-8-puzzle-goal goal) (funcall fn))
+      (use-8-puzzle-goal old))))
+
+(defparameter *ch03-python-goal* (8-puzzle-state 1 2 3 4 5 6 7 8 0)
+  "The goal of the 8-puzzle in the community answers: the blank last.")
+
+;;; Exercise 5: a chain A-B-C-D and a triangle D-E-F.  A state is the two
+;;; cities and the cities each friend has visited.
+
+(defparameter *ch03-chain-triangle*
+  '((A B) (B A C) (C B D) (D C E F) (E D F) (F D E)))
+
+(defstructure (ch03-chain-triangle-problem (:include problem))
+  "Two friends move at the same time; with REVISITS nil neither may enter
+  a city twice."
+  (revisits t))
+
+(defmethod successors ((problem ch03-chain-triangle-problem) state)
+  (destructuring-bind (i j seen-i seen-j) state
+    (let ((result nil))
+      (dolist (a (rest (assoc i *ch03-chain-triangle*)))
+	(dolist (b (rest (assoc j *ch03-chain-triangle*)))
+	  (when (or (ch03-chain-triangle-problem-revisits problem)
+		    (not (or (member a seen-i) (member b seen-j))))
+	    (let ((next (list a b
+			      (sort (adjoin a (copy-list seen-i)) #'string<)
+			      (sort (adjoin b (copy-list seen-j)) #'string<))))
+	      (push (cons (list a b) next) result)))))
+      (nreverse result))))
+
+(defmethod goal-test ((problem ch03-chain-triangle-problem) state)
+  (eq (first state) (second state)))
+
+;;; Exercise 7: the incremental formulation of n queens, one queen in the
+;;; leftmost empty column, in a row no queen attacks.
+
+(defun ch03-queens-states (n &optional placed)
+  "The number of states reachable from the board with the queens PLACED
+  (the rows, the last column first)."
+  (1+ (if (= (length placed) n)
+	  0
+	(loop for row from 0 below n
+	      when (loop for r in placed
+			 for d from 1
+			 never (or (= r row) (= (abs (- r row)) d)))
+	      sum (ch03-queens-states n (cons row placed))))))
+
+;;; Exercise 24: the 3x3 vacuum world of the answer.  A state is the (row
+;;; column) of the agent, row 0 at the top, and the sorted dirty squares.
+
+(defparameter *ch03-grid-vacuum-moves*
+  '((up -1 0) (down 1 0) (left 0 -1) (right 0 1)))
+
+(defstructure (ch03-grid-vacuum-problem (:include problem))
+  "H is one Suck per dirty square plus the distance to the farthest one."
+  (generated 0))
+
+(defmethod successors ((problem ch03-grid-vacuum-problem) state)
+  (destructuring-bind (loc dirt) state
+    (let ((result
+	   (append
+	    (when (member loc dirt :test #'equal)
+	      (list (cons 'suck (list loc (remove loc dirt :test #'equal)))))
+	    (loop for (action dr dc) in *ch03-grid-vacuum-moves*
+		  for r = (+ (first loc) dr)
+		  for c = (+ (second loc) dc)
+		  when (and (< -1 r 3) (< -1 c 3))
+		  collect (cons action (list (list r c) dirt))))))
+      (incf (ch03-grid-vacuum-problem-generated problem) (length result))
+      result)))
+
+(defmethod goal-test ((problem ch03-grid-vacuum-problem) state)
+  (null (second state)))
+
+(defmethod h-cost ((problem ch03-grid-vacuum-problem) state)
+  (destructuring-bind ((r c) dirt) state
+    (+ (length dirt)
+       (if dirt
+	   (loop for (x y) in dirt maximize (+ (abs (- r x)) (abs (- c y))))
+	 0))))
+
+(defun ch03-grid-vacuum ()
+  (make-ch03-grid-vacuum-problem :initial-state '((1 1) ((0 0) (0 1) (0 2)))))
+
+;;; Exercise 30: a binary tree of depth D with steps of cost 2, every leaf
+;;; a goal, and h = h* - 1 off the goals.
+
+(defstructure (ch03-binary-tree-problem (:include problem (initial-state nil)))
+  (d 1))
+
+(defmethod successors ((problem ch03-binary-tree-problem) state)
+  (if (< (length state) (ch03-binary-tree-problem-d problem))
+      (list (cons 0 (append state '(0))) (cons 1 (append state '(1))))
+    nil))
+
+(defmethod goal-test ((problem ch03-binary-tree-problem) state)
+  (= (length state) (ch03-binary-tree-problem-d problem)))
+
+(defmethod edge-cost ((problem ch03-binary-tree-problem) node action state)
+  (declare (ignore node action state))
+  2)
+
+(defmethod h-cost ((problem ch03-binary-tree-problem) state)
+  (max (- (* 2 (- (ch03-binary-tree-problem-d problem) (length state))) 1)
+       0))
+
+;;; Exercise 40: the depth of the farthest states from the goal.
+
+(defun ch03-8-puzzle-radius ()
+  "The number of states reachable from the goal, and the number of moves
+  of the farthest ones."
+  (let ((seen (make-hash-table))
+	(problem (make-8-puzzle-problem :initial-state *8-puzzle-goal*))
+	(frontier (list *8-puzzle-goal*))
+	(depth 0))
+    (setf (gethash *8-puzzle-goal* seen) t)
+    (loop (let ((next nil))
+	    (dolist (state frontier)
+	      (dolist (pair (successors problem state))
+		(unless (gethash (cdr pair) seen)
+		  (setf (gethash (cdr pair) seen) t)
+		  (push (cdr pair) next))))
+	    (when (null next) (return (list (hash-table-count seen) depth)))
+	    (setf frontier next)
+	    (incf depth)))))
+
 (deftest exercises-ch03
   "Test the exercises of chapter 3"
 
@@ -647,6 +810,11 @@
 		  (ch03-all-states (make-ch03-coloring-problem)))
    (and (= (length *) 2)
 	(null (set-difference * (ch03-checkerboards) :test #'equal))))
+  "The two checkerboards have 5 and 4 red sub-squares, i.e., 45 and 36"
+  "recolourings of the all-blue grid, as in the community answer"
+  ((sort (mapcar #'(lambda (s) (* 9 (count 'red s))) (ch03-checkerboards))
+	 #'<)
+   '(36 45))
 
   ;; 3-Solving-Problems-By-Searching/ex_5
   "ch03-ex5: two friends meeting on Romania: D/2 is admissible, 2D is not"
@@ -675,6 +843,17 @@
 					     :initial-state state)))))
 	  '((Arad Bucharest) (Timisoara Neamt) (Oradea Eforie)))
    *)
+  "A chain A-B-C-D and a triangle D-E-F, the friends in D and A: they meet"
+  "after 3 turns, and only if some friend visits a city twice, as in the"
+  "community answer"
+  ((node-depth (breadth-first-graph-search
+		(make-ch03-chain-triangle-problem
+		 :initial-state '(D A (D) (A)))))
+   3)
+  ((breadth-first-graph-search
+    (make-ch03-chain-triangle-problem :initial-state '(D A (D) (A))
+				      :revisits nil))
+   nil)
 
   ;; 3-Solving-Problems-By-Searching/ex_6
   "ch03-ex6: the inversion parity decides reachability; 9!/2 states reachable"
@@ -694,6 +873,11 @@
   ((setq ch03-node (breadth-first-graph-search ch03-pour)) *)
   ((member 1 (node-state ch03-node)) *)
   ((ch03-legal-path? ch03-pour ch03-node) *)
+  "At most 13 * 9 * 4 = 468 states, and a solution of 3 actions, as in the"
+  "community answer"
+  ((ch03-reachable-count ch03-pour) (<= * 468))
+  ((node-depth ch03-node) 3)
+  ((ch03-path-of-states? ch03-pour '((0 0 0) (12 0 0) (4 8 0) (1 8 3))) *)
 
   ;; 3-Solving-Problems-By-Searching/ex_9
   "ch03-ex9: A* on the visibility graph of a polygon scene is optimal"
@@ -710,6 +894,23 @@
   ((every #'(lambda (s) (not (cannibals-can-eat? s))) (ch03-path ch03-node))
    *)
   ((node-depth (ch03-ucs-graph (make-cannibal-problem))) 11)
+  "As in the community answer: 20 safe states, 16 reachable, and this"
+  "optimal path, (m c b) on the starting bank"
+  ((loop for m from 0 to 3
+	 sum (loop for c from 0 to 3
+		   sum (loop for b from 0 to 1
+			     count (not (cannibals-can-eat?
+					 (list m c b (- 3 m) (- 3 c) (- 1 b)))))))
+   20)
+  ((ch03-reachable-count (make-cannibal-problem)) 16)
+  ((ch03-path-of-states?
+    (make-cannibal-problem)
+    (mapcar #'(lambda (s)
+		(destructuring-bind (m c b) s
+		  (list m c b (- 3 m) (- 3 c) (- 1 b))))
+	    '((3 3 1) (3 1 0) (3 2 1) (3 0 0) (3 1 1) (1 1 0) (2 2 1) (0 2 0)
+	      (0 3 1) (0 1 0) (1 1 1) (0 0 0))))
+   *)
 
   ;; 3-Solving-Problems-By-Searching/ex_17
   "ch03-ex17: depth-first can expand fewer nodes than A*; h = 0 is admissible"
@@ -764,6 +965,18 @@
 		 (ch03-best-tour-cost map)))
 	  (loop repeat 3 collect (random-tsp-map :n-cities 5)))
    *)
+  "With unit costs the limits are 0, 1, ..., d: d + 1 iterations, as in the"
+  "community answer (on its two instances, of cost 2 and 6)"
+  ((ch03-with-8-puzzle-goal
+    *ch03-python-goal*
+    #'(lambda ()
+	(mapcar #'(lambda (tiles)
+		    (let ((node (ch03-iterative-lengthening-search
+				 (make-8-puzzle-problem
+				  :initial-state (apply #'8-puzzle-state tiles)))))
+		      (list (ch03-cost node) *ch03-iterations*)))
+		'((1 2 3 4 5 6 0 7 8) (4 1 3 7 2 5 0 8 6)))))
+   '((2 3) (6 7)))
 
   ;; 3-Solving-Problems-By-Searching/ex_22
   "ch03-ex22: on a chain, iterative deepening expands n(n+1)/2 nodes and"
@@ -786,6 +999,27 @@
   ((ch03-vacuum-execute (problem-initial-state (ch03-vacuum-3x3))
 			(solution-actions ch03-node))
    (and (null (vacuum-state-dirt *)) (vacuum-goalp *)))
+  "The formulation of the community answer: rows and columns, Up, Down,"
+  "Left, Right, and h the dirty squares plus the distance to the farthest"
+  ((ch03-cost (ch03-a*-graph (ch03-grid-vacuum))) 7)
+  ((ch03-cost (ch03-ucs-graph (ch03-grid-vacuum))) 7)
+  ((h-cost (ch03-grid-vacuum) (problem-initial-state (ch03-grid-vacuum))) 5)
+  "The plan of the community answer"
+  ((let ((p (ch03-grid-vacuum)))
+     (solution-actions (ch03-a*-graph p)))
+   '(up suck left suck right right suck))
+  ((let ((p (ch03-grid-vacuum)) (state nil))
+     (setf state (problem-initial-state p))
+     (dolist (a '(up suck left suck right right suck) (goal-test p state))
+       (setf state (cdr (assoc a (successors p state))))))
+   *)
+  "The nodes generated by A*, breadth-first and uniform-cost graph search"
+  ((mapcar #'(lambda (search)
+	       (let ((p (ch03-grid-vacuum)))
+		 (funcall search p)
+		 (ch03-grid-vacuum-problem-generated p)))
+	   (list #'ch03-a*-graph #'breadth-first-graph-search #'ch03-ucs-graph))
+   '(64 114 145))
 
   ;; 3-Solving-Problems-By-Searching/ex_26
   "ch03-ex26: RBFS and A* find solutions of equal cost"
@@ -805,6 +1039,10 @@
    (= * (ch03-cost (uniform-cost-search
 		    (make-romanian-problem :initial-state 'Lugoj)))))
   ((apply #'<= (reverse (ch03-traced-romanian-problem-fs ch03-p))) *)
+  "As in the community answer: the order of expansion, and the cost"
+  ((reverse (ch03-traced-romanian-problem-states ch03-p))
+   '(Lugoj Mehadia Drobeta Craiova Timisoara Pitesti))
+  ((ch03-cost (A*-search (make-romanian-problem :initial-state 'Lugoj))) 504)
 
   ;; 3-Solving-Problems-By-Searching/ex_29
   "ch03-ex29: with an admissible but inconsistent h, A* graph search"
@@ -828,6 +1066,23 @@
    (> (first *) (second *)))
 
   ;; 3-Solving-Problems-By-Searching/ex_31
+  "The graph of the community answer: h(A) = 11 is admissible but"
+  "inconsistent on the edge A -> C, and A* returns 14 instead of 12 along"
+  "S, B, C, G"
+  ((setq ch03-graph '((S (A . 1) (B . 1)) (A (C . 1)) (B (C . 3)) (C (G . 10))
+		      (G))
+	 ch03-h '((S . 0) (A . 11) (B . 0) (C . 0) (G . 0))))
+  ((ch03-cost (ch03-ucs-graph (make-ch03-graph-problem
+			       :initial-state 'S :goal 'G :graph ch03-graph)))
+   12)
+  ((ch03-path (ch03-a*-graph (make-ch03-graph-problem
+			      :initial-state 'S :goal 'G :graph ch03-graph
+			      :h ch03-h)))
+   '(S B C G))
+  ((ch03-cost (ch03-a*-graph (make-ch03-graph-problem
+			      :initial-state 'S :goal 'G :graph ch03-graph
+			      :h ch03-h)))
+   14)
   "ch03-ex31: f = (2-w)g + wh is uniform-cost search at w=0 and A* at w=1"
   ((flet ((weighted (w)
 	    (ch03-cost (best-first-search
@@ -867,6 +1122,19 @@
    (= (first *) (second *)))
 
   ;; 3-Solving-Problems-By-Searching/ex_35
+  "On the 5x5 board of the community answer both instances take 4 actions,"
+  "and the sum of the single-knight costs, 6, overestimates"
+  ((let ((*ch03-knight-board* 5))
+     (mapcar #'(lambda (pair)
+		 (node-depth (breadth-first-graph-search
+			      (make-ch03-knights-problem
+			       :initial-state (first pair) :goal (second pair)))))
+	     '((((0 0) (1 0)) ((4 4) (3 4))) (((0 0) (4 4)) ((4 4) (0 0))))))
+   '(4 4))
+  ((let ((*ch03-knight-board* 5))
+     (+ (gethash '(0 0) (ch03-knight-distances '(4 4)))
+	(gethash '(1 0) (ch03-knight-distances '(3 4)))))
+   6)
   "ch03-ex35: greedy best-first between Iasi and Fagaras: both directions"
   "find the optimal cost, but from Iasi the search first goes astray (to"
   "Neamt), while from Fagaras it expands only the nodes of the path."
@@ -877,6 +1145,11 @@
 	(= (ch03-cost (second *)) (ch03-romania-cost 'Fagaras 'Iasi))
 	(> (problem-num-expanded ch03-if) (node-depth (first *)))
 	(= (problem-num-expanded ch03-fi) (node-depth (second *)))))
+  "As in the community answer: graph search still finds the optimal 530"
+  ((list (ch03-cost (ch03-greedy-graph
+		     (make-romanian-problem :initial-state 'Iasi :goal 'Fagaras)))
+	 (ch03-romania-cost 'Iasi 'Fagaras))
+   '(530 530))
 
   ;; 3-Solving-Problems-By-Searching/ex_36
   "ch03-ex36: A* with twice the Manhattan distance can be suboptimal"
@@ -894,6 +1167,17 @@
 	  ch03-pairs)
    *)
   ((some #'(lambda (pair) (> (first pair) (second pair))) ch03-pairs) *)
+  "As in the community answer, on its instance (4 3 0 5 2 8 7 6 1): the"
+  "Manhattan distance 12, the optimal cost 16, and 18 with twice h"
+  ((ch03-with-8-puzzle-goal
+    *ch03-python-goal*
+    #'(lambda ()
+	(let ((s (8-puzzle-state 4 3 0 5 2 8 7 6 1)))
+	  (list (h-cost (make-8-puzzle-problem :initial-state s) s)
+		(ch03-cost (A*-search (make-8-puzzle-problem :initial-state s)))
+		(ch03-cost (A*-search (make-ch03-double-8-puzzle
+				       :initial-state s)))))))
+   '(12 16 18))
 
   ;; 3-Solving-Problems-By-Searching/ex_37
   "ch03-ex37: the straight-line distance is consistent and admissible on"
@@ -958,6 +1242,17 @@
 		 (ch03-random-8-puzzles 10 20)))
    *)
   ((ch03-gaschnig *8-puzzle-goal*) 0)
+  "As in the community answer, on its instance (1 5 6 4 2 3 7 0 8): the"
+  "misplaced tiles, Manhattan, Gaschnig and the optimal cost"
+  ((ch03-with-8-puzzle-goal
+    *ch03-python-goal*
+    #'(lambda ()
+	(let ((s (8-puzzle-state 1 5 6 4 2 3 7 0 8)))
+	  (list (misplaced-tiles s)
+		(h-cost (make-8-puzzle-problem :initial-state s) s)
+		(ch03-gaschnig s)
+		(ch03-cost (A*-search (make-8-puzzle-problem :initial-state s)))))))
+   '(5 5 7 13))
 
   ;; 3-Solving-Problems-By-Searching/ex_40
   "ch03-ex40: every 8-puzzle heuristic gives the optimal cost; Manhattan"
@@ -982,11 +1277,22 @@
 				 :key #'(lambda (run) (second (nth i run)))))
 	   '(0 1 2))
    (<= (first *) (second *) (third *)))
+  "With the goal of Nilsson's sequence score (the blank in the centre, the"
+  "goal of this code), 181440 states are reachable and the farthest are 30"
+  "moves away, as in the community answer"
+  ((ch03-8-puzzle-radius) '(181440 30))
 
   ;; 3-Solving-Problems-By-Searching/ex_2
   "ch03-ex2: the sequence-rewriting puzzle by breadth-first search"
   ((setq ch03-rw (make-ch03-rewriting-problem :initial-state "ABBC")))
   ((ch03-path (breadth-first-graph-search ch03-rw)) '("ABBC" "AEC" "AC" "E"))
+  "The path above is the one of the community answer, which uses the"
+  "equalities left to right only: then 58 strings are reachable from"
+  "ABABAECCEC"
+  ((let ((*ch03-rewrite-rules* '(("AC" . "E") ("AB" . "BC") ("BB" . "E"))))
+     (ch03-reachable-count
+      (make-ch03-rewriting-problem :initial-state "ABABAECCEC")))
+   58)
   ((ch03-legal-path? ch03-rw (breadth-first-graph-search ch03-rw)) *)
   "From ABABAECCEC the reachable space is finite and does not contain E:"
   ((breadth-first-graph-search
@@ -1049,5 +1355,69 @@
   ((let ((p (ch03-make-vehicles 3)))
      (loop for s being the hash-keys of ch03-vcosts
 	   thereis (> (h-cost p s) (gethash s ch03-vcosts))))
+   *)
+  "As in the community answer, for n = 3: with vehicle 2 on its goal,"
+  "vehicle 1 hops over it while vehicle 3 moves up, so the true cost 1 is"
+  "below the largest Manhattan distance 2"
+  ((setq ch03-p (ch03-make-vehicles 3)
+	 ch03-v '((0 2) (1 2) (0 1))))
+  ((member (problem-goal ch03-p) (successors ch03-p ch03-v)
+	   :key #'cdr :test #'equal)
+   *)
+  ((ch03-vehicle-distances ch03-p ch03-v) '(2 0 1))
+  ;; 3-Solving-Problems-By-Searching/ex_7
+  "ch03-ex7: the states of the incremental n-queens formulation, and the"
+  "cube root of n!, a lower bound of the states of the better formulation"
+  ((ch03-queens-states 8) 2057)		; as in the community answer
+  ((ch03-queens-states 10) 35539)	; as in the community answer
+  ((round (expt (float (ch03-factorial 8) 1d0) (/ 1d0 3))) 34)
+  ((round (expt (float (ch03-factorial 10) 1d0) (/ 1d0 3))) 154)
+  ((loop for n from 1 below 40
+	 always (>= (expt (loop for i from 0 below (floor (+ n 2) 3)
+				for f = (- n (* 3 i))
+				for p = f then (* p f)
+				finally (return p))
+			  3)
+		    (ch03-factorial n)))
+   *)
+  "6.7e9, 6.4e10 and 6.4e11 for n = 28, 30, 32, as in the community answer"
+  ((mapcar #'(lambda (n e)
+	       (round (expt (float (ch03-factorial n) 1d0) (/ 1d0 3))
+		      (expt 10d0 e)))
+	   '(28 30 32) '(8 9 10))
+   '(67 64 64))
+
+  ;; 3-Solving-Problems-By-Searching/ex_19
+  "ch03-ex19: the wooden railway pieces, as in the community answer:"
+  "pegs and holes, the open connectors, and the bound on the layouts"
+  ((setq ch03-pieces '((straight 12 1 1) (curved 16 1 1) (fork1 2 2 1)
+		       (fork2 2 1 2))
+	 ch03-pegs (loop for (nil n p) in ch03-pieces sum (* n p))
+	 ch03-holes (loop for (nil n nil h) in ch03-pieces sum (* n h))))
+  ((list ch03-pegs ch03-holes) '(34 34))
+  ((list (- ch03-pegs 2) (- ch03-holes 1)) '(32 33))
+  ((list (- ch03-pegs 1) (- ch03-holes 2)) '(33 32))
+  ((setq ch03-open (+ 2 (second (assoc 'fork1 ch03-pieces))
+		      (second (assoc 'fork2 ch03-pieces))))
+   6)
+  ((setq ch03-bound (loop for k from 1 below 32
+			  for f = (* ch03-open 4 (- 32 k))
+			  for p = f then (* p f)
+			  finally (return p)))
+   (= * (* (expt 24 31) (ch03-factorial 31))))
+  ((round ch03-bound (expt 10 76)) 5)
+  ((setq ch03-identical (* (ch03-factorial 12) (ch03-factorial 16) 2 2))
+   (= (round * (expt 10 22)) 4))
+  ((round (/ ch03-bound ch03-identical) (expt 10 54)) 1)
+
+  ;; 3-Solving-Problems-By-Searching/ex_30
+  "ch03-ex30: as in the community answer, on a binary tree of depth d with"
+  "steps of cost 2 and every leaf a goal, with h = h* - 1 off the goals A*"
+  "expands all the 2^d - 1 nodes above the goals"
+  ((loop for d from 1 to 7
+	 always (let* ((p (make-ch03-binary-tree-problem :d d))
+		       (node (ch03-a*-graph p)))
+		  (and (= (ch03-cost node) (* 2 d))
+		       (= (problem-num-expanded p) (- (expt 2 d) 1)))))
    *)
   )
