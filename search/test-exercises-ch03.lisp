@@ -415,6 +415,229 @@
 (defmethod display-expand ((problem ch03-traced-grid-problem) node)
   (push (node-state node) (ch03-traced-grid-problem-expanded problem)))
 
+;;;; Exercise 2: the sequence-rewriting puzzle
+
+;;; The equalities are used left to right (and AB = BC both ways), so a
+;;; sequence never grows and the reachable space is finite.
+
+(defparameter *ch03-rewrite-rules*
+  '(("AC" . "E") ("AB" . "BC") ("BB" . "E") ("BC" . "AB")))
+
+(defstructure (ch03-rewriting-problem (:include problem (goal "E")))
+  "States are strings over A, B, C and E; an action is (i from to).")
+
+(defun ch03-rewrite (s i from to)
+  (concatenate 'string (subseq s 0 i) to (subseq s (+ i (length from)))))
+
+(defmethod successors ((problem ch03-rewriting-problem) s)
+  (let ((result nil))
+    (dolist (rule *ch03-rewrite-rules*)
+      (loop for i = (search (car rule) s)
+	      then (search (car rule) s :start2 (+ i 1))
+	    while i
+	    do (push (cons (list i (car rule) (cdr rule))
+			   (ch03-rewrite s i (car rule) (cdr rule)))
+		     result)))
+    ;; E is an identity: Ex becomes x
+    (loop for i from 0 below (- (length s) 1)
+	  when (char= (char s i) #\E)
+	  do (let ((from (subseq s i (+ i 2)))
+		   (to (subseq s (+ i 1) (+ i 2))))
+	       (push (cons (list i from to) (ch03-rewrite s i from to))
+		     result)))
+    (nreverse result)))
+
+;;;; Exercise 3: a maze, by cells and by turning points
+
+(defparameter *ch03-maze*
+  '("#########"
+    "#.......#"
+    "#.#####.#"
+    "#.#...#.#"
+    "#.#.#.#.."
+    "#...#...#"
+    "#########"))
+
+(defparameter *ch03-maze-dirs* '((N 0 -1) (E 1 0) (S 0 1) (W -1 0)))
+
+(defun ch03-maze-open? (x y)
+  (and (<= 0 y) (< y (length *ch03-maze*))
+       (<= 0 x) (< x (length (first *ch03-maze*)))
+       (char= (char (nth y *ch03-maze*) x) #\.)))
+
+(defun ch03-maze-key (x y)
+  "A cell (x y) as an integer, so that EQL compares cells."
+  (+ x (* 100 y)))
+
+(defun ch03-maze-open-dirs (x y)
+  (loop for (d dx dy) in *ch03-maze-dirs*
+	when (ch03-maze-open? (+ x dx) (+ y dy)) collect d))
+
+(defun ch03-maze-cells ()
+  (loop for y from 0 below (length *ch03-maze*)
+	append (loop for x from 0 below (length (first *ch03-maze*))
+		     when (ch03-maze-open? x y) collect (list x y))))
+
+(defstructure (ch03-maze-problem (:include problem))
+  "The full formulation: a state is the key of the current cell.")
+
+(defmethod successors ((problem ch03-maze-problem) key)
+  (let ((x (mod key 100)) (y (floor key 100)))
+    (loop for (d dx dy) in *ch03-maze-dirs*
+	  when (ch03-maze-open? (+ x dx) (+ y dy))
+	  collect (cons d (ch03-maze-key (+ x dx) (+ y dy))))))
+
+(defun ch03-turning-point? (x y start exit)
+  "A cell that is not the middle of a straight corridor, or an end."
+  (or (not (member (ch03-maze-open-dirs x y) '((N S) (E W)) :test #'equal))
+      (= (ch03-maze-key x y) start)
+      (= (ch03-maze-key x y) exit)))
+
+(defun ch03-turning-graph (start exit)
+  "The reduced formulation: turning points joined by straight corridors,
+  as a graph for CH03-GRAPH-PROBLEM with the corridor lengths as costs."
+  (let ((graph nil))
+    (loop for (x y) in (ch03-maze-cells)
+	  when (ch03-turning-point? x y start exit)
+	  do (let ((edges nil))
+	       (loop for (nil dx dy) in *ch03-maze-dirs*
+		     when (ch03-maze-open? (+ x dx) (+ y dy))
+		     do (let ((cx (+ x dx)) (cy (+ y dy)) (n 1))
+			  (loop until (ch03-turning-point? cx cy start exit)
+				do (incf cx dx) (incf cy dy) (incf n))
+			  (let* ((key (ch03-maze-key cx cy))
+				 (old (assoc key edges)))
+			    (if old
+				(setf (cdr old) (min (cdr old) n))
+			      (push (cons key n) edges)))))
+	       (push (cons (ch03-maze-key x y) edges) graph)))
+    graph))
+
+;;;; Exercise 20: iterative deepening with an in-place RESULT and undo
+
+(defun ch03-squares (state)
+  "The tiles of an 8-puzzle STATE, square by square, in a fresh vector."
+  (coerce (loop for square from 0 to 8 collect (8-puzzle-ref state square))
+	  'simple-vector))
+
+(defun ch03-in-place-ids (state)
+  "The solution depth found by iterative deepening on one board that each
+  move changes in place and undoes on the way back."
+  (let ((board (ch03-squares state))
+	(goal (ch03-squares *8-puzzle-goal*)))
+    (labels ((dls (limit)
+	       (cond ((equalp board goal) 0)
+		     ((= limit 0) nil)
+		     (t (let ((blank (position 0 board)))
+			  (dolist (square (neighbors blank) nil)
+			    (rotatef (svref board blank) (svref board square))
+			    (let ((depth (dls (- limit 1))))
+			      (rotatef (svref board blank)
+				       (svref board square))
+			      (when depth (return (+ depth 1))))))))))
+      (loop for limit from 0 to 31
+	    do (let ((depth (dls limit)))
+		 (when depth (return depth)))))))
+
+;;;; Exercise 33: n vehicles on an n x n grid
+
+;;; Each vehicle moves one square or stays; it may instead hop over an
+;;; adjacent vehicle that stays.  No two vehicles share a square, swap
+;;; squares, or hop over the same vehicle.
+
+(defparameter *ch03-vehicle-steps* '((0 0) (1 0) (-1 0) (0 1) (0 -1)))
+
+(defstructure (ch03-vehicles-problem (:include problem))
+  "A state is the list of the (x y) squares of the vehicles.  With HALF,
+  h is the largest ceiling of half a vehicle's Manhattan distance (a hop
+  covers two squares); otherwise the largest Manhattan distance."
+  (n 2)
+  (half nil))
+
+(defun ch03-make-vehicles (n &optional half)
+  (make-ch03-vehicles-problem
+   :n n :half half
+   :initial-state (loop for i from 0 below n collect (list i 0))
+   :goal (loop for i from 0 below n collect (list (- n 1 i) (- n 1)))))
+
+(defun ch03-vehicle-options (state i n)
+  "The moves of vehicle I: (x y) for a step, (x y j) for a hop over J."
+  (flet ((inside? (x y) (and (< -1 x n) (< -1 y n))))
+    (destructuring-bind (x y) (nth i state)
+      (append
+       (loop for (dx dy) in *ch03-vehicle-steps*
+	     when (inside? (+ x dx) (+ y dy))
+	     collect (list (+ x dx) (+ y dy)))
+       (loop for (dx dy) in (rest *ch03-vehicle-steps*)
+	     for j = (position (list (+ x dx) (+ y dy)) state :test #'equal)
+	     when (and j (inside? (+ x dx dx) (+ y dy dy)))
+	     collect (list (+ x dx dx) (+ y dy dy) j))))))
+
+(defun ch03-joint-move-legal? (state moves)
+  (let ((squares (mapcar #'(lambda (m) (subseq m 0 2)) moves))
+	(jumped (remove nil (mapcar #'third moves))))
+    (and (= (length (remove-duplicates squares :test #'equal))
+	    (length squares))
+	 (= (length (remove-duplicates jumped)) (length jumped))
+	 (every #'(lambda (j) (equal (nth j squares) (nth j state))) jumped)
+	 (loop for a from 0 below (length state)
+	       never (loop for b from (+ a 1) below (length state)
+			   thereis (and (equal (nth a squares) (nth b state))
+					(equal (nth b squares)
+					       (nth a state))))))))
+
+(defmethod successors ((problem ch03-vehicles-problem) state)
+  (let ((n (ch03-vehicles-problem-n problem))
+	(result nil))
+    (labels ((choose (i chosen)
+	       (if (= i (length state))
+		   (let ((moves (reverse chosen)))
+		     (when (ch03-joint-move-legal? state moves)
+		       (let ((next (mapcar #'(lambda (m) (subseq m 0 2))
+					   moves)))
+			 (push (cons next next) result))))
+		 (dolist (option (ch03-vehicle-options state i n))
+		   (choose (+ i 1) (cons option chosen))))))
+      (choose 0 nil))
+    (nreverse result)))
+
+(defun ch03-vehicle-distances (problem state)
+  (loop for (x y) in state
+	for (gx gy) in (problem-goal problem)
+	collect (+ (abs (- x gx)) (abs (- y gy)))))
+
+(defmethod h-cost ((problem ch03-vehicles-problem) state)
+  (reduce #'max (mapcar #'(lambda (d)
+			    (if (ch03-vehicles-problem-half problem)
+				(ceiling d 2)
+			      d))
+			(ch03-vehicle-distances problem state))))
+
+(defun ch03-vehicle-costs (problem)
+  "A table from each state reachable from the start to its true cost to
+  the goal, by breadth-first search backwards from the goal."
+  (let ((preds (make-hash-table :test #'equal))
+	(seen (make-hash-table :test #'equal))
+	(costs (make-hash-table :test #'equal))
+	(queue (list (problem-initial-state problem))))
+    (setf (gethash (problem-initial-state problem) seen) t)
+    (loop while queue
+	  do (let ((s (pop queue)))
+	       (dolist (pair (successors problem s))
+		 (push s (gethash (cdr pair) preds))
+		 (unless (gethash (cdr pair) seen)
+		   (setf (gethash (cdr pair) seen) t)
+		   (setf queue (nconc queue (list (cdr pair))))))))
+    (let ((frontier (list (problem-goal problem))))
+      (setf (gethash (problem-goal problem) costs) 0)
+      (loop while frontier
+	    do (let ((s (pop frontier)))
+		 (dolist (p (gethash s preds))
+		   (unless (nth-value 1 (gethash p costs))
+		     (setf (gethash p costs) (+ 1 (gethash s costs)))
+		     (setf frontier (nconc frontier (list p))))))))
+    (values costs seen)))
+
 (deftest exercises-ch03
   "Test the exercises of chapter 3"
 
@@ -759,4 +982,72 @@
 				 :key #'(lambda (run) (second (nth i run)))))
 	   '(0 1 2))
    (<= (first *) (second *) (third *)))
+
+  ;; 3-Solving-Problems-By-Searching/ex_2
+  "ch03-ex2: the sequence-rewriting puzzle by breadth-first search"
+  ((setq ch03-rw (make-ch03-rewriting-problem :initial-state "ABBC")))
+  ((ch03-path (breadth-first-graph-search ch03-rw)) '("ABBC" "AEC" "AC" "E"))
+  ((ch03-legal-path? ch03-rw (breadth-first-graph-search ch03-rw)) *)
+  "From ABABAECCEC the reachable space is finite and does not contain E:"
+  ((breadth-first-graph-search
+    (make-ch03-rewriting-problem :initial-state "ABABAECCEC"))
+   nil)
+
+  ;; 3-Solving-Problems-By-Searching/ex_3
+  "ch03-ex3: a maze by cells and by turning points: same exit cost, fewer"
+  "states"
+  ((setq ch03-maze-start (ch03-maze-key 3 3)
+	 ch03-maze-exit (ch03-maze-key 8 4)))
+  ((setq ch03-maze-cost
+	 (ch03-cost (ch03-ucs-graph
+		     (make-ch03-maze-problem :initial-state ch03-maze-start
+					     :goal ch03-maze-exit))))
+   *)
+  ((node-depth (breadth-first-graph-search
+		(make-ch03-maze-problem :initial-state ch03-maze-start
+					:goal ch03-maze-exit)))
+   (eql * ch03-maze-cost))
+  ((ch03-cost (ch03-ucs-graph
+	       (make-ch03-graph-problem
+		:initial-state ch03-maze-start :goal ch03-maze-exit
+		:graph (ch03-turning-graph ch03-maze-start ch03-maze-exit))))
+   (eql * ch03-maze-cost))
+  ((< (length (ch03-turning-graph ch03-maze-start ch03-maze-exit))
+      (length (ch03-maze-cells)))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_20
+  "ch03-ex20: iterative deepening with an in-place RESULT and undo finds the"
+  "depth of the copying version"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 20))
+	  (every #'(lambda (s)
+		     (eql (ch03-in-place-ids s)
+			  (node-depth (iterative-deepening-search
+				       (make-8-puzzle-problem
+					:initial-state s)))))
+		 (ch03-random-8-puzzles 4 8)))
+   *)
+
+  ;; 3-Solving-Problems-By-Searching/ex_33
+  "ch03-ex33: n vehicles: A* with the largest per-vehicle bound returns the"
+  "breadth-first cost; the plain Manhattan bound overestimates for n = 3"
+  ((setq ch03-v2-depth (node-depth (breadth-first-graph-search
+				     (ch03-make-vehicles 2)))
+	 ch03-v3-depth (node-depth (breadth-first-graph-search
+				     (ch03-make-vehicles 3))))
+   *)
+  ((ch03-cost (A*-search (ch03-make-vehicles 2 t))) (eql * ch03-v2-depth))
+  ((ch03-cost (A*-search (ch03-make-vehicles 3 t))) (eql * ch03-v3-depth))
+  ((ch03-cost (A*-search (ch03-make-vehicles 2))) (eql * ch03-v2-depth))
+  ((setq ch03-vcosts (ch03-vehicle-costs (ch03-make-vehicles 3))))
+  ((gethash (problem-initial-state (ch03-make-vehicles 3)) ch03-vcosts)
+   (eql * ch03-v3-depth))
+  ((let ((p (ch03-make-vehicles 3 t)))
+     (loop for s being the hash-keys of ch03-vcosts
+	   always (<= (h-cost p s) (gethash s ch03-vcosts))))
+   *)
+  ((let ((p (ch03-make-vehicles 3)))
+     (loop for s being the hash-keys of ch03-vcosts
+	   thereis (> (h-cost p s) (gethash s ch03-vcosts))))
+   *)
   )

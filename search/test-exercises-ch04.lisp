@@ -139,6 +139,192 @@
 			:physical physical :h-table h-table))))
     (and node (node-g-cost node))))
 
+;;;; Exercise 5: AND-OR search with a table of solved states
+
+(defun ch04-table-or-search (problem state path solved)
+  "Like AND-OR-OR-SEARCH, but the plan found for each state is stored in
+  the table SOLVED and reused when the state is met again."
+  (cond ((goal-test problem state) nil)
+	((gethash state solved))
+	((member state path :test #'equal) :failure)
+	(t (dolist (action (nondeterministic-actions problem state) :failure)
+	     (let ((plan (ch04-table-and-search
+			  problem
+			  (nondeterministic-results problem state action)
+			  (cons state path) solved)))
+	       (unless (eq plan :failure)
+		 (return (setf (gethash state solved)
+			       (list action plan)))))))))
+
+(defun ch04-table-and-search (problem states path solved)
+  (let ((plans nil))
+    (dolist (s states (nreverse plans))
+      (let ((plan (ch04-table-or-search problem s path solved)))
+	(when (eq plan :failure) (return :failure))
+	(push (cons s plan) plans)))))
+
+(defun ch04-and-or-with-table (problem)
+  "Return the plan from the initial state and the table of solved states."
+  (let ((solved (make-hash-table :test #'equal)))
+    (values (ch04-table-or-search problem (problem-initial-state problem)
+				  nil solved)
+	    solved)))
+
+;;;; Exercise 6: the slippery vacuum world and a cyclic plan
+
+(defstructure (ch04-slippery-problem
+	       (:include nondeterministic-problem
+			 (initial-state '(A dirty dirty))))
+  "The two-square vacuum world where LEFT and RIGHT may fail and leave the
+  agent where it is; SUCK always works.")
+
+(defmethod nondeterministic-actions ((problem ch04-slippery-problem) state)
+  (declare (ignore state))
+  '(suck left right))
+
+(defmethod nondeterministic-results ((problem ch04-slippery-problem)
+				     state action)
+  (destructuring-bind (loc a b) state
+    (case action
+      (suck (list (if (eq loc 'A) (list 'A 'clean b) (list 'B a 'clean))))
+      (t (let ((to (if (eq action 'left) 'A 'B)))
+	   (if (eq to loc)
+	       (list state)
+	     (list (list to a b) state)))))))
+
+(defmethod goal-test ((problem ch04-slippery-problem) state)
+  (and (eq (second state) 'clean) (eq (third state) 'clean)))
+
+(defun ch04-cyclic-policy (problem states)
+  "Strong cyclic planning: label a state with an action whose outcomes all
+  stay in the labelled set (or in the state itself) and of which one is
+  already labelled.  Return the table of labels and the table of
+  distances to the goal."
+  (let ((policy (make-hash-table :test #'equal))
+	(dist (make-hash-table :test #'equal))
+	(changed t))
+    (dolist (s states)
+      (when (goal-test problem s) (setf (gethash s dist) 0)))
+    (loop while changed
+	  do (setf changed nil)
+	     (dolist (s states)
+	       (unless (nth-value 1 (gethash s dist))
+		 (dolist (action (nondeterministic-actions problem s))
+		   (let* ((outs (nondeterministic-results problem s action))
+			  (known (remove-if-not
+				  #'(lambda (o) (nth-value 1 (gethash o dist)))
+				  outs)))
+		     (when (and known
+				(every #'(lambda (o)
+					   (or (equal o s)
+					       (nth-value 1 (gethash o dist))))
+				       outs))
+		       (setf (gethash s dist)
+			     (+ 1 (reduce #'min known
+					  :key #'(lambda (o) (gethash o dist))))
+			     (gethash s policy) action
+			     changed t)
+		       (return)))))))
+    (values policy dist)))
+
+(defun ch04-policy-closed? (problem policy start)
+  "Does every non-goal state reachable from START under POLICY have a
+  label?"
+  (let ((seen (list start))
+	(queue (list start)))
+    (loop while queue
+	  do (let ((s (pop queue)))
+	       (unless (goal-test problem s)
+		 (unless (nth-value 1 (gethash s policy))
+		   (return-from ch04-policy-closed? nil))
+		 (dolist (o (nondeterministic-results problem s
+						      (gethash s policy)))
+		   (unless (member o seen :test #'equal)
+		     (push o seen)
+		     (setf queue (append queue (list o))))))))
+    t))
+
+(defun ch04-run-policy (problem policy &optional (max-steps 1000))
+  "Follow POLICY from the initial state with random outcomes; return the
+  final state and the number of steps."
+  (let ((s (problem-initial-state problem))
+	(steps 0))
+    (loop until (or (goal-test problem s) (>= steps max-steps))
+	  do (setf s (random-element (nondeterministic-results
+				      problem s (gethash s policy))))
+	     (incf steps))
+    (values s steps)))
+
+;;;; Exercise 15: a pocket that stops hill climbing but not LRTA*
+
+;;; A U-shaped obstacle opens towards the start S: P is the bottom of the
+;;; pocket, and the way to the goal G goes round it through A and B.
+
+(defparameter *ch04-scene*
+  '((S 0 0) (P 5 0) (A 2 5) (B 8 5) (G 10 0)))
+
+(defun ch04-scene-distance (v w)
+  (destructuring-bind (x1 y1) (cdr (assoc v *ch04-scene*))
+    (destructuring-bind (x2 y2) (cdr (assoc w *ch04-scene*))
+      (sqrt (+ (square (- x1 x2)) (square (- y1 y2)))))))
+
+(defun ch04-make-scene ()
+  "The visibility graph of the scene as an online problem: an action is
+  the vertex to go to, h is the straight-line distance to G."
+  (make-online-graph-problem
+   :initial-state 'S :goal 'G
+   :graph (mapcar #'(lambda (entry)
+		      (cons (first entry)
+			    (mapcar #'(lambda (w) (cons w w)) (rest entry))))
+		  '((S P A) (P S) (A S B) (B A G) (G B)))
+   :h-costs (mapcar #'(lambda (v) (cons (first v)
+					(ch04-scene-distance (first v) 'G)))
+		    *ch04-scene*)))
+
+;;;; Exercise 16: online search on the infinite grid
+
+(defparameter *ch04-grid-moves*
+  '((right 1 0) (up 0 1) (left -1 0) (down 0 -1)))
+
+(defun ch04-grid-step (state action)
+  (let ((move (cdr (assoc action *ch04-grid-moves*))))
+    (list (+ (first state) (first move)) (+ (second state) (second move)))))
+
+(defstructure (ch04-plane-problem (:include problem (initial-state '(0 0))
+					    (goal '(1 -1))))
+  "The unbounded grid; the actions are tried in the order right, up,
+  left, down.")
+
+(defmethod successors ((problem ch04-plane-problem) state)
+  (mapcar #'(lambda (move) (cons (first move)
+				 (ch04-grid-step state (first move))))
+	  *ch04-grid-moves*))
+
+(defun ch04-deepening-walk (goal max-actions)
+  "The walk of an online iterative-deepening agent: depth-bounded
+  depth-first search from (0 0) with growing bounds, walking back after
+  each branch.  Return its actions, at most MAX-ACTIONS + 1 of them."
+  (let ((actions nil)
+	(count 0)
+	(back '((right . left) (left . right) (up . down) (down . up))))
+    (labels ((emit (a)
+	       (push a actions)
+	       (when (> (incf count) max-actions) (throw 'ch04-walk nil)))
+	     (dls (pos depth on-path)
+	       (cond ((equal pos goal) t)
+		     ((= depth 0) nil)
+		     (t (dolist (move *ch04-grid-moves* nil)
+			  (let ((next (ch04-grid-step pos (first move))))
+			    (unless (member next on-path :test #'equal)
+			      (emit (first move))
+			      (when (dls next (- depth 1) (cons next on-path))
+				(return t))
+			      (emit (cdr (assoc (first move) back))))))))))
+      (catch 'ch04-walk
+	(loop for depth from 0
+	      until (dls '(0 0) depth (list '(0 0))))))
+    (nreverse actions)))
+
 (deftest exercises-ch04
   "Test the exercises of chapter 4"
 
@@ -232,4 +418,56 @@
   ((ch04-belief-cost (make-erratic-vacuum-problem)
 		     (remove 'B (ch04-all-vacuum-states) :key #'first))
    (null *))
+
+  ;; 4-Beyond-Classical-Search/ex_5
+  "ch04-ex5: AND-OR search with a table of solved states: its plans, and"
+  "every plan in the table, work in the erratic vacuum world"
+  ((every #'(lambda (state)
+	      (let ((p (make-erratic-vacuum-problem :initial-state state)))
+		(multiple-value-bind (plan solved) (ch04-and-or-with-table p)
+		  (and (and-or-plan-succeeds? p state plan)
+		       (and-or-plan-succeeds? p state (and-or-graph-search p))
+		       (loop for s being the hash-keys of solved
+			     using (hash-value sp)
+			     always (and-or-plan-succeeds? p s sp))))))
+	  (ch04-all-vacuum-states))
+   *)
+
+  ;; 4-Beyond-Classical-Search/ex_6
+  "ch04-ex6: the slippery vacuum world has no acyclic plan, but a cyclic"
+  "one that ends clean with probability 1"
+  ((setq ch04-slippery (make-ch04-slippery-problem)))
+  ((and-or-graph-search ch04-slippery) :failure)
+  ((multiple-value-setq (ch04-policy ch04-dist)
+     (ch04-cyclic-policy ch04-slippery (ch04-all-vacuum-states))))
+  ((hash-table-count ch04-dist) (= * (length (ch04-all-vacuum-states))))
+  ((ch04-policy-closed? ch04-slippery ch04-policy
+			(problem-initial-state ch04-slippery))
+   *)
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 6))
+	  (multiple-value-list (ch04-run-policy ch04-slippery ch04-policy)))
+   (and (goal-test ch04-slippery (first *)) (>= (second *) 3)))
+
+  ;; 4-Beyond-Classical-Search/ex_15
+  "ch04-ex15: hill climbing stops in the pocket, LRTA* gets round it"
+  ((multiple-value-list (hill-climbing-search (ch04-make-scene)))
+   (and (null (first *)) (eq (node-state (second *)) 'P)))
+  ((multiple-value-list
+    (run-online-agent (make-lrta*-agent-program (ch04-make-scene))
+		      (ch04-make-scene) 50))
+   (and (eq (first *) 'G) (< (length (second *)) 50)))
+
+  ;; 4-Beyond-Classical-Search/ex_16
+  "ch04-ex16: online DFS on the infinite grid never reaches (1 -1); online"
+  "iterative deepening does"
+  ((run-online-agent (make-online-dfs-agent-program (make-ch04-plane-problem))
+		     (make-ch04-plane-problem) 200)
+   '(200 0))
+  ((setq ch04-walk (ch04-deepening-walk '(1 -1) 200)))
+  ((<= (length ch04-walk) 200) *)
+  ((run-online-agent #'(lambda (state)
+			 (declare (ignore state))
+			 (pop ch04-walk))
+		     (make-ch04-plane-problem) 200)
+   '(1 -1))
   )
