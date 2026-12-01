@@ -826,7 +826,8 @@
      (and (eq (no-heuristic arcs) (first arcs))
 	  (eq (sat-up arcs) (second arcs))))
    t)
-  ((ac-solver (make-crossword-csp '("___") '("cat"))) (= (length *) 3))
+  ((ac-solver (make-crossword-csp '("___") '("cat")))
+   '(("p0_0" . #\c) ("p1_0" . #\a) ("p2_0" . #\t)))
   ((ac-solver (make-crossword-csp '("___") '("at"))) nil)
   "Empty domains wipe out arc consistency; a CSP with no variables has the"
   "empty assignment (which is also nil); one variable gets its value."
