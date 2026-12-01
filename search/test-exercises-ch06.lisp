@@ -512,6 +512,37 @@
     (and (ch06-forest? neighbors cutset)
 	 (= (length cutset) (ch06-min-cutset-size neighbors)))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch06-revise-in-order (assignment)
+  "The domains of the Australia CSP with the variables of ASSIGNMENT fixed,
+  after revising the arcs in the order of the community answer."
+  (let ((csp (make-australia-csp)))
+    (loop for (var . val) in assignment
+	  do (setf (gethash var (csp-domains csp)) (list val)))
+    (csp-support-pruning csp)
+    (loop for (xi xj) in '((SA WA) (SA V) (NT WA) (NT SA) (NSW V) (NSW SA)
+			   (Q SA) (Q NT) (Q NSW))
+	  do (csp-revise csp xi xj nil))
+    (mapcar #'(lambda (var) (cons var (csp-curr-domain csp var)))
+	    '(SA WA NT Q NSW V T))))
+
+(defun ch06-two-two-four-solutions ()
+  "The values of TWO in the solutions of TWO + TWO = FOUR, by brute force."
+  (let ((solutions nil))
+    (dotimes (tt 10)
+      (dotimes (w 10)
+	(dotimes (o 10)
+	  (dotimes (f 10)
+	    (dotimes (u 10)
+	      (dotimes (r 10)
+		(when (and (/= tt 0) (/= f 0)
+			   (= 6 (length (remove-duplicates (list tt w o f u r))))
+			   (= (* 2 (+ (* 100 tt) (* 10 w) o))
+			      (+ (* 1000 f) (* 100 o) (* 10 u) r)))
+		  (push (+ (* 100 tt) (* 10 w) o) solutions))))))))
+    (sort solutions #'<)))
+
 (deftest exercises-ch06
   "Test the exercises of chapter 6"
 
@@ -541,6 +572,10 @@
   ((backtracking-search (ch06-make-knights-csp (+ ch06-k 1) 4)
 			:inference #'forward-checking)
    nil)
+  "ceil(n^2 / 2) for n >= 3, and all 4 squares for n = 2, as in the"
+  "community answer"
+  ((list (ch06-max-knights 2) (ch06-max-knights 3) (ch06-max-knights 4))
+   '(4 5 8))
 
   ;; 6-Constraint-Satisfaction-Problems/ex_3
   "ch06-ex03: backtracking on the crossword with a variable per word fills"
@@ -579,6 +614,9 @@
   ((setq ch06-ncsp (make-two-two-four-csp)))
   ((ch06-nary-backtracking ch06-ncsp)
    (and * (two-two-four-solution? *) (nary-csp-consistent? ch06-ncsp *)))
+  "The puzzle has 7 solutions, among them 734 + 734 = 1468, as in the"
+  "community answer"
+  ((ch06-two-two-four-solutions) '(734 765 836 846 867 928 938))
 
   ;; 6-Constraint-Satisfaction-Problems/ex_6
   "ch06-ex06: with an auxiliary variable for the pair (A, B), A + B = C"
@@ -597,6 +635,11 @@
   "unique: excluding its house for any one attribute leaves no solution."
   ((multiple-value-setq (ch06-solution ch06-csp) (ch06-zebra-without nil nil)))
   ((csp-solution? ch06-csp ch06-solution) *)
+  "The Japanese owns the zebra and the Norwegian drinks water, as in the"
+  "community answer"
+  ((mapcar #'(lambda (var) (cdr (assoc var ch06-solution)))
+	   '(Zebra Japanese Water Norwegian Blue))
+   '(5 5 1 1 2))
   ((remove-if #'(lambda (pair) (null (ch06-zebra-without (car pair) (cdr pair))))
 	      ch06-solution)
    nil)
@@ -635,6 +678,10 @@
 		(gethash 'V (csp-domains ch06-csp)) '(R))
 	  (ac-3 ch06-csp))
    nil)
+  "As in the community answer: the revisions in the order of the answer"
+  "empty Q"
+  ((ch06-revise-in-order '((WA . G) (V . R)))
+   '((SA B) (WA G) (NT R) (Q) (NSW G) (V R) (T R G B)))
   ((some #'(lambda (var) (null (csp-curr-domain ch06-csp var)))
 	 (csp-variables ch06-csp))
    *)
@@ -647,6 +694,10 @@
 		(gethash 'V (csp-domains ch06-csp)) '(B))
 	  (ac-3 ch06-csp))
    nil)
+  "As in the community answer: the revisions in the order of the answer"
+  "empty Q"
+  ((ch06-revise-in-order '((WA . R) (V . B)))
+   '((SA G) (WA R) (NT B) (Q) (NSW R) (V B) (T R G B)))
   ((some #'(lambda (var) (null (csp-curr-domain ch06-csp var)))
 	 (csp-variables ch06-csp))
    *)
@@ -667,12 +718,20 @@
   ((setq ch06-csp (ch06-chain-csp)))
   ((tree-csp-solver ch06-csp) (csp-solution? ch06-csp *))
   ((ch06-tree-solver-without-arc-consistency (ch06-chain-csp)) nil)
+  "The chain of the community answer, A in {2, 1}, B in {1, 2}, C in {1}:"
+  "the tree solver returns A = 1, B = 2, C = 1"
+  ((tree-csp-solver (make-csp :domains '((A 2 1) (B 1 2) (C 1))
+			      :neighbors (parse-neighbors "A: B; B: C")
+			      :constraint-fn #'different-values-constraint))
+   (equal (mapcar #'(lambda (v) (cdr (assoc v *))) '(A B C)) '(1 2 1)))
 
   ;; 6-Constraint-Satisfaction-Problems/ex_16
   "ch06-ex16: min-conflicts on the easy Sudoku returns nil or a solution"
   "that keeps the given digits."
   ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 16)) t))
   ((setq ch06-csp (make-sudoku-csp *easy-sudoku*)))
+  "The puzzle has 32 given digits, as in the community answer"
+  ((count-if #'digit-char-p *easy-sudoku*) 32)
   ((min-conflicts ch06-csp :max-steps 2000)
    (or (null *)
        (and (csp-solution? ch06-csp *)
@@ -690,6 +749,12 @@
 		"A: B; B: C; D: "))
    t)
   ((ch06-cycle-cutset (parse-neighbors *australia-neighbors*)) '(SA))
+  "As in the community answer (and SA above): the smallest cutsets of"
+  "Australia, of the complete graph on 5 vertices and of two triangles"
+  ((mapcar #'(lambda (graph) (length (ch06-cycle-cutset (parse-neighbors graph))))
+	   (list *australia-neighbors* "A: B C D E; B: C D E; C: D E; D: E"
+		 "A: B C; B: C; D: E F; E: F"))
+   '(1 3 2))
   ((setq ch06-csp
 	 (make-csp :variables '(WA NT Q NSW V) :domain '(G B)
 		   :neighbors (loop for (v . ns)
@@ -713,4 +778,17 @@
    nil)
   ((ch06-tree-graph? (ch06-domino-csp (ch06-board 1 6))) t)
   ((ch06-tree-graph? (ch06-domino-csp (ch06-board 2 3))) nil)
+  "As in the community answer: 8 tilings of the 2x5 board, and one of the"
+  "row of 6 squares, the one the tree solver finds"
+  ((length (ch06-all-solutions (ch06-domino-csp (ch06-board 2 5)))) 8)
+  ((ch06-all-solutions (ch06-domino-csp (ch06-board 1 6)))
+   (and (= (length *) 1)
+	(ch06-set-equal (first *)
+			(tree-csp-solver (ch06-domino-csp (ch06-board 1 6))))
+	(ch06-set-equal (first *)
+			(loop for c below 6
+			      collect (cons (list 0 c)
+					    (list 0 (if (evenp c) (+ c 1)
+						      (- c 1))))))))
   )
+
