@@ -33,6 +33,283 @@
 	     true)
     (/ total n)))
 
+;;; Running several passive programs on the same trials
+
+(defun ch21-seed (seed)
+  #+sbcl (setf *random-state* (sb-ext:seed-random-state seed))
+  #-sbcl seed)
+
+(defun ch21-run (mdp program epochs)
+  "Run an agent with PROGRAM on MDP for EPOCHS trials."
+  (run-environment
+   (make-mdp-environment :mdp mdp :epochs-left epochs :max-steps 1000000 :stream nil
+			 :agents (list (make-mdp-agent :name 'learner :program program)))))
+
+(defun ch21-tee (&rest programs)
+  "A passive program that hands every percept to each of PROGRAMS."
+  #'(lambda (e) (dolist (program programs) (funcall program e)) 'no-op))
+
+(defun ch21-recorder (cell)
+  "A passive program that pushes on the car of CELL every percept it sees."
+  #'(lambda (e) (push e (car cell)) 'no-op))
+
+;;; Passive ADP with prioritized sweeping (exercise 21.3): after each percept
+;;; at most BUDGET Bellman updates, of the states whose utility is most likely
+;;; to change; the predecessors of an updated state get the change times the
+;;; probability of reaching it as priority.
+
+(defun ch21-top-priority (priority)
+  (let ((best nil) (best-p 0))
+    (maphash #'(lambda (s p) (when (or (null best) (> p best-p)) (setf best s best-p p)))
+	     priority)
+    best))
+
+(defun ch21-make-sweeping-learner (U budget updates)
+  "UPDATES is a list whose car counts the Bellman updates made."
+  (let ((percepts nil)
+	(N (make-hash-table :test #'equal))
+	(M (make-hash-table :test #'equal))
+	(R (make-hash-table :test #'equal))
+	(priority (make-hash-table :test #'equal)))
+    #'(lambda (e)
+	(push e percepts)
+	(let ((s (mdp-percept-state e)))
+	  (unless (gethash s N)
+	    (setf (gethash s N) 0
+		  (gethash s U) (mdp-percept-reward e)
+		  (gethash s M) (list (cons 'no-op (make-mdp-action-model)))
+		  (gethash s R) (mdp-percept-reward e)))
+	  (incf (gethash s N))
+	  (update-passive-model s percepts M)
+	  (when (length>1 percepts)	; the model of the previous state changed
+	    (setf (gethash (mdp-percept-state (second percepts)) priority)
+		  most-positive-single-float))
+	  (loop repeat budget
+		for k = (ch21-top-priority priority)
+		while k
+		do (remhash k priority)
+		   (let* ((old (gethash k U))
+			  (new (+ (gethash k R) (q-value 'no-op k U M R)))
+			  (delta (abs (- new old))))
+		     (setf (gethash k U) new)
+		     (incf (car updates))
+		     (maphash #'(lambda (i model)
+				  (declare (ignore model))
+				  (let ((tr (find k (transitions 'no-op i M) :test #'equal
+						  :key #'transition-destination)))
+				    (when tr
+				      (let ((p (* delta (transition-probability tr))))
+					(when (> p 1e-6)
+					  (setf (gethash i priority)
+						(max p (gethash i priority 0))))))))
+			      M)))
+	  (when (mdp-percept-terminalp e)
+	    (setq percepts nil)))
+	'no-op)))
+
+;;; The two-square vacuum world as an MDP (exercise 21.6): a state is
+;;; (location dirt-in-A dirt-in-B), the clean states are terminal with
+;;; reward 1, and every other state costs 0.1.
+
+(defparameter *ch21-vacuum-states*
+  (loop for loc in '(A B) nconc (loop for a in '(0 1) nconc (loop for b in '(0 1)
+								collect (list loc a b)))))
+
+(defun ch21-vacuum-terminal-p (s) (and (= (second s) 0) (= (third s) 0)))
+
+(defun ch21-vacuum-step (s action)
+  (destructuring-bind (loc a b) s
+    (ecase action
+      (left (list 'A a b))
+      (right (list 'B a b))
+      (suck (if (eq loc 'A) (list 'A 0 b) (list 'B a 0))))))
+
+(defun ch21-vacuum-mdp (start)
+  (alists->mdp
+   (loop for s in *ch21-vacuum-states*
+	 unless (ch21-vacuum-terminal-p s)
+	   collect (cons s (mapcar #'(lambda (a) (list a (list (list (ch21-vacuum-step s a) 1.0))))
+				   '(left right suck))))
+   (mapcar #'(lambda (s) (list s (if (ch21-vacuum-terminal-p s) 1 -0.1))) *ch21-vacuum-states*)
+   :initial-state start
+   :terminal-states (remove-if-not #'ch21-vacuum-terminal-p *ch21-vacuum-states*)))
+
+;;; 10x10 grid worlds (exercises 21.7 and 21.10): each action goes the
+;;; intended way with probability 0.8 and at right angles with probability
+;;; 0.1 each, or always the intended way if DETERMINISTIC; bumping into the
+;;; border stays put; reward -0.04 per step and +1 in the terminal GOAL.
+
+(defun ch21-grid-move (s direction)
+  (destructuring-bind (x y) s
+    (let ((next (ecase direction
+		  (up (list x (+ y 1))) (down (list x (- y 1)))
+		  (left (list (- x 1) y)) (right (list (+ x 1) y)))))
+      (if (and (<= 1 (first next) 10) (<= 1 (second next) 10)) next s))))
+
+(defun ch21-grid-states ()
+  (loop for x from 1 to 10 nconc (loop for y from 1 to 10 collect (list x y))))
+
+(defun ch21-grid-mdp (goal &optional deterministic)
+  (alists->mdp
+   (loop for s in (ch21-grid-states)
+	 unless (equal s goal)
+	   collect (cons s (mapcar #'(lambda (a)
+				       (list a (if deterministic
+						   (list (list (ch21-grid-move s a) 1.0))
+						 (cons (list (ch21-grid-move s a) 0.8)
+						       (mapcar #'(lambda (side)
+								   (list (ch21-grid-move s side) 0.1))
+							       (if (member a '(up down))
+								   '(left right)
+								 '(up down)))))))
+				   '(up down left right))))
+   (mapcar #'(lambda (s) (list s (if (equal s goal) 1 -0.04))) (ch21-grid-states))
+   :initial-state '(1 1)
+   :terminal-states (list goal)))
+
+(defun ch21-policy-chain (mdp U)
+  "The passive MDP that follows the greedy policy for the utilities U."
+  (let ((M (mdp-model mdp)) (R (mdp-rewards mdp)))
+    (alists->mdp
+     (loop for s in (ch21-grid-states)
+	   when (gethash s M)
+	     collect (list s (list 'no-op (transitions (dmax-choice s U M R) s M))))
+     (mapcar #'(lambda (s) (list s (gethash s R))) (ch21-grid-states))
+     :initial-state '(1 1)
+     :terminal-states (mdp-terminal-states mdp))))
+
+(defun ch21-least-squares-residual (rows ys)
+  "The mean squared residual of the least-squares fit of YS on the feature
+  ROWS, by Gaussian elimination on the normal equations (a column whose
+  pivot vanishes, being dependent on the others, gets weight 0)."
+  (let* ((n (length (first rows)))
+	 (a (make-array (list n n) :initial-element 0d0))
+	 (b (make-array n :initial-element 0d0))
+	 (theta (make-array n :initial-element 0d0)))
+    (loop for row in rows for y in ys
+	  do (loop for i below n
+		   do (incf (aref b i) (* (nth i row) y))
+		      (loop for j below n
+			    do (incf (aref a i j) (* (nth i row) (nth j row))))))
+    (let ((pivots nil))
+      (loop for c below n
+	    do (let ((p (loop with best = c for r from c below n
+			      when (> (abs (aref a r c)) (abs (aref a best c))) do (setf best r)
+			      finally (return best))))
+		 (loop for k below n do (rotatef (aref a c k) (aref a p k)))
+		 (rotatef (aref b c) (aref b p))
+		 (when (> (abs (aref a c c)) 1d-6)
+		   (push c pivots)
+		   (loop for r below n
+			 unless (= r c)
+			   do (let ((f (/ (aref a r c) (aref a c c))))
+				(loop for k from c below n do (decf (aref a r k) (* f (aref a c k))))
+				(decf (aref b r) (* f (aref b c))))))))
+      (dolist (c pivots) (setf (aref theta c) (/ (aref b c) (aref a c c)))))
+    (/ (loop for row in rows for y in ys
+	     sum (square (- (loop for i below n sum (* (nth i row) (aref theta i))) y)))
+       (length rows))))
+
+(defun ch21-fit (states U features)
+  (ch21-least-squares-residual
+   (mapcar features states)
+   (mapcar #'(lambda (s) (coerce (gethash s U) 'double-float)) states)))
+
+(defun ch21-xy (s) (list 1d0 (float (first s) 1d0) (float (second s) 1d0)))
+
+(defun ch21-manhattan (s goal)
+  (+ (abs (- (first s) (first goal))) (abs (- (second s) (second goal)))))
+
+(defun ch21-direct-utilities (goal trials terminals)
+  "The tabular direct utility estimates after TRIALS trials of the greedy
+  policy of the 10x10 world with GOAL, from random starts; the terminal
+  percepts are pushed on the car of TERMINALS."
+  (let* ((mdp (ch21-grid-mdp goal))
+	 (chain (ch21-policy-chain mdp (value-iteration mdp)))
+	 (U (make-hash-table :test #'equal))
+	 (program (ch21-tee (make-passive-lms-learner U)
+			    #'(lambda (e)
+				(when (mdp-percept-terminalp e) (push e (car terminals)))
+				'no-op)))
+	 (starts (remove goal (ch21-grid-states) :test #'equal)))
+    (loop repeat trials
+	  do (let ((trial (copy-mdp chain)))
+	       (setf (mdp-initial-state trial) (random-element starts))
+	       (ch21-run trial program 1)))
+    U))
+
+;;; Policy search on the 4x3 world (exercise 21.11): a softmax policy over
+;;; preferences THETA (a table keyed by (state action)), whose rollouts draw
+;;; from a fixed list of random numbers, as in PEGASUS.
+
+(defparameter *ch21-actions* '(left right up down))
+
+(defun ch21-rollout (theta rs &optional (cap 60))
+  "The undiscounted return of a rollout from (1 1) of the 4x3 world, the
+  steps as (state action-index probabilities), and the rewards."
+  (let* ((mdp *4x3-mdp*) (M (mdp-model mdp)) (R (mdp-rewards mdp))
+	 (s (mdp-initial-state mdp)) (g 0) (steps nil) (rewards nil)
+	 (rs (coerce rs 'vector)) (i 0))
+    (flet ((draw () (prog1 (aref rs (mod i (length rs))) (incf i))))
+      (loop repeat cap
+	    do (incf g (gethash s R))
+	       (push (gethash s R) rewards)
+	       (when (member s (mdp-terminal-states mdp) :test #'equal) (return))
+	       (let* ((prefs (mapcar #'(lambda (a) (gethash (list s a) theta 0)) *ch21-actions*))
+		      (top (reduce #'max prefs))
+		      (w (mapcar #'(lambda (p) (exp (- p top))) prefs))
+		      (z (sum w))
+		      (r (* (draw) z))
+		      (k 0))
+		 (loop while (and (< k 3) (>= r (nth k w)))
+		       do (decf r (nth k w)) (incf k))
+		 (push (list s k (mapcar #'(lambda (x) (/ x z)) w)) steps)
+		 (let ((x (draw)) (next s))
+		   (dolist (tr (transitions (nth k *ch21-actions*) s M))
+		     (setf next (transition-destination tr))
+		     (when (< x (transition-probability tr)) (return))
+		     (decf x (transition-probability tr)))
+		   (setf s next)))))
+    (values g (nreverse steps) (nreverse rewards))))
+
+(defun ch21-random-numbers (n) (loop repeat n collect (random 1d0)))
+
+(defun ch21-policy-value (theta scenarios)
+  (/ (sum scenarios #'(lambda (rs) (ch21-rollout theta rs))) (length scenarios)))
+
+(defun ch21-reinforce (episodes alpha)
+  "REINFORCE: theta += alpha G_t grad log pi(a_t | s_t), on fresh episodes."
+  (let ((theta (make-hash-table :test #'equal)))
+    (loop repeat episodes
+	  do (multiple-value-bind (g steps rewards)
+		 (ch21-rollout theta (ch21-random-numbers 200))
+	       (declare (ignore g))
+	       (loop for (s k probs) in steps
+		     for tail on rewards
+		     do (let ((return-to-go (sum tail)))
+			  (loop for a in *ch21-actions* for j from 0 for p in probs
+				do (incf (gethash (list s a) theta 0)
+					 (* alpha return-to-go (- (if (= j k) 1 0) p))))))))
+    theta))
+
+(defun ch21-pegasus (scenarios iterations)
+  "PEGASUS: hill climbing on the value of THETA on the fixed SCENARIOS;
+  returns theta and its value."
+  (let ((theta (make-hash-table :test #'equal))
+	(states (loop for s being the hash-keys of (mdp-model *4x3-mdp*)
+		      unless (member s (mdp-terminal-states *4x3-mdp*) :test #'equal)
+			collect s))
+	(best (ch21-policy-value (make-hash-table :test #'equal) scenarios)))
+    (loop repeat iterations
+	  do (let* ((key (list (random-element states) (random-element *ch21-actions*)))
+		    (old (gethash key theta 0)))
+	       (setf (gethash key theta) (+ old (if (< (random 1.0) 0.5) 1 -1)))
+	       (let ((v (ch21-policy-value theta scenarios)))
+		 (if (> v best)
+		     (setf best v)
+		   (setf (gethash key theta) old)))))
+    (values theta best)))
+
 (deftest exercises-ch21
   "Test the exercises of chapter 21"
 
@@ -47,4 +324,98 @@
    (< * 0.15))
   ((ch21-mean-error (ch21-learn #'make-passive-lms-learner 1000 3) ch21-true)
    (< * 0.15))
+
+  ;; 21-Reinforcement-Learning/ex_3
+  "ch21-ex03: prioritized sweeping with 5 updates per step approaches full ADP"
+  ((setq ch21-full (make-hash-table :test #'equal)
+	 ch21-swept (make-hash-table :test #'equal)
+	 ch21-updates (list 0)
+	 ch21-percepts (list nil)))
+  ((progn (ch21-seed 3)
+	  (ch21-run *4x3-passive-mdp*
+		    (ch21-tee (make-passive-adp-learner ch21-full)
+			      (ch21-make-sweeping-learner ch21-swept 5 ch21-updates)
+			      (ch21-recorder ch21-percepts))
+		    40)
+	  t))
+  ((<= (car ch21-updates) (* 5 (length (car ch21-percepts)))) t)
+  ((loop for s being the hash-keys of ch21-full
+	 maximize (abs (- (gethash s ch21-full) (gethash s ch21-swept))))
+   (< * 0.1))
+
+  ;; 21-Reinforcement-Learning/ex_6
+  "ch21-ex06: Q-learning on the observable vacuum world learns to clean"
+  ((setq ch21-q (make-hash-table :test #'equal)
+	 ch21-starts (remove-if #'ch21-vacuum-terminal-p *ch21-vacuum-states*)))
+  ((progn (ch21-seed 6)
+	  (let ((program (make-exploring-tdq-learner '(left right suck) ch21-q)))
+	    (loop repeat 20
+		  do (dolist (start ch21-starts)
+		       (ch21-run (ch21-vacuum-mdp start) program 1))))
+	  t))
+  ((every #'(lambda (start)
+	      (let ((s start))
+		(loop repeat 3
+		      until (ch21-vacuum-terminal-p s)
+		      do (setf s (ch21-vacuum-step
+				  s (the-biggest #'(lambda (a) (q-entry ch21-q a s))
+						 '(left right suck)))))
+		(ch21-vacuum-terminal-p s)))
+	  ch21-starts)
+   t)
+
+  ;; 21-Reinforcement-Learning/ex_7
+  "ch21-ex07: direct utility estimation on 10x10 worlds, and a linear fit"
+  "in x and y of its estimates, good with the goal in a corner only"
+  ((setq ch21-ends (list nil)))
+  ((progn (ch21-seed 7)
+	  (setq ch21-corner (ch21-direct-utilities '(10 10) 150 ch21-ends)
+		ch21-centre (ch21-direct-utilities '(5 5) 150 ch21-ends))
+	  t))
+  ((mapcar #'mdp-percept-state (car ch21-ends))
+   (and (= (length *) 300)
+	(= (count '(10 10) * :test #'equal) 150)
+	(= (count '(5 5) * :test #'equal) 150)))
+  ((list (ch21-fit (loop for s being the hash-keys of ch21-corner collect s)
+		   ch21-corner #'ch21-xy)
+	 (ch21-fit (loop for s being the hash-keys of ch21-centre collect s)
+		   ch21-centre #'ch21-xy))
+   (< (first *) (second *)))
+  ((let ((corner (ch21-grid-mdp '(10 10))) (centre (ch21-grid-mdp '(5 5))))
+     (list (ch21-fit (ch21-grid-states) (value-iteration corner) #'ch21-xy)
+	   (ch21-fit (ch21-grid-states) (value-iteration centre) #'ch21-xy)))
+   (< (* 10 (first *)) (second *)))
+
+  ;; 21-Reinforcement-Learning/ex_10
+  "ch21-ex10: the true utilities of deterministic 10x10 worlds, and linear"
+  "fits with and without the distance to the goal"
+  ((setq ch21-corner (value-iteration (ch21-grid-mdp '(10 10) t))
+	 ch21-centre (value-iteration (ch21-grid-mdp '(5 5) t))))
+  ((every #'(lambda (s)
+	      (and (approximately-equal (gethash s ch21-corner)
+					(- 1 (* 0.04 (ch21-manhattan s '(10 10)))) 1e-4)
+		   (approximately-equal (gethash s ch21-centre)
+					(- 1 (* 0.04 (ch21-manhattan s '(5 5)))) 1e-4)))
+	  (ch21-grid-states))
+   t)
+  ((list (ch21-fit (ch21-grid-states) ch21-corner #'ch21-xy)
+	 (ch21-fit (ch21-grid-states) ch21-centre #'ch21-xy)
+	 (ch21-fit (ch21-grid-states) ch21-centre
+		   #'(lambda (s) (append (ch21-xy s)
+					 (list (float (ch21-manhattan s '(5 5)) 1d0))))))
+   (destructuring-bind (corner centre centre-distance) *
+     (and (< corner 1d-8) (> centre 1d-4) (< centre-distance 1d-8))))
+
+  ;; 21-Reinforcement-Learning/ex_11
+  "ch21-ex11: REINFORCE and PEGASUS improve on the uniform random policy"
+  ((progn (ch21-seed 11)
+	  (setq ch21-scenarios (loop repeat 20 collect (ch21-random-numbers 200))
+		ch21-initial (ch21-policy-value (make-hash-table :test #'equal) ch21-scenarios))
+	  t))
+  ((ch21-policy-value (ch21-reinforce 200 0.1) ch21-scenarios)
+   (> * (+ ch21-initial 0.3)))
+  ((multiple-value-list (ch21-pegasus ch21-scenarios 80))
+   (destructuring-bind (theta best) *
+     (and (> best (+ ch21-initial 0.3))
+	  (= best (ch21-policy-value theta ch21-scenarios)))))
   )

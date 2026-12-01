@@ -32,6 +32,27 @@
 (defun ch22-least-squares-error (w0 w1 xs ys)
   (loop for x in xs for y in ys sum (square (- y (+ w0 (* w1 x))))))
 
+;;; A small spam and ham corpus for naive Bayes (exercise 22.5): each message
+;;; is a list of words, and its examples have one Boolean attribute per word
+;;; of the vocabulary.
+
+(defparameter *ch22-spam*
+  '((win money now) (cheap money offer) (win a free prize now) (free offer click now)
+    (cheap prize win) (click for free money) (limited offer win cash) (cash prize click)))
+
+(defparameter *ch22-ham*
+  '((meeting at noon tomorrow) (lunch with the team) (project report attached)
+    (see you at the meeting) (notes from the project meeting) (the report is ready)
+    (team lunch at noon) (call me about the report) (agenda for tomorrow)
+    (draft of the project notes)))
+
+(defparameter *ch22-vocabulary*
+  (remove-duplicates (apply #'append (append *ch22-spam* *ch22-ham*))))
+
+(defun ch22-message-example (message class)
+  (cons (cons 'class class)
+	(mapcar #'(lambda (w) (cons w (if (member w message) 1 0))) *ch22-vocabulary*)))
+
 (deftest exercises-ch22
   "Test the exercises of chapter 22"
 
@@ -96,4 +117,25 @@
 	   (> (ch22-text-log-probability federalist federalist-held-out)
 	      (ch22-text-log-probability austen federalist-held-out))))
    '(t t))
+
+  ;; 22-Natural-Language-Processing/ex_5
+  "ch22-ex05: naive Bayes spam filtering beats the majority class"
+  ((let* ((train (append (mapcar #'(lambda (m) (ch22-message-example m 'spam))
+				 (subseq *ch22-spam* 0 6))
+			 (mapcar #'(lambda (m) (ch22-message-example m 'ham))
+				 (subseq *ch22-ham* 0 8))))
+	  (test (append (mapcar #'(lambda (m) (ch22-message-example m 'spam))
+				(append (subseq *ch22-spam* 6) '((free cash now))))
+			(mapcar #'(lambda (m) (ch22-message-example m 'ham))
+				(append (subseq *ch22-ham* 8)
+					'((report for the team meeting))))))
+	  (goals '((class spam ham)))
+	  (h (naive-bayes-learning
+	      (make-learning-problem
+	       :examples train :goals goals
+	       :attributes (mapcar #'(lambda (w) (list w 0 1)) *ch22-vocabulary*))))
+	  (plurality (majority train (first goals))))
+     (list (accuracy h #'nb-predict test goals)
+	   (accuracy plurality #'(lambda (c e) (declare (ignore e)) (list c)) test goals)))
+   (> (first *) (second *)))
   )

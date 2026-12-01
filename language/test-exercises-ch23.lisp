@@ -86,6 +86,138 @@
     (and (= (length parses) (ch23-count-parses sentence lexicon rules))
 	 (every #'(lambda (tree) (equal (ch23-tree-yield tree) sentence)) parses))))
 
+;;; Probabilistic grammars written as lists of rules (p lhs rhs...): a symbol
+;;; that is the lhs of no rule is a word.  The inside probability of a phrase
+;;; sums, over the rules for X, the rule probability times the ways of
+;;; splitting the words among the parts of its right-hand side, an empty one
+;;; included.  (A part that comes back to the same symbol and span is counted
+;;; as 0: in the grammars here this happens only next to a part that cannot
+;;; be empty, so that it adds nothing.)
+
+(defun ch23-nonterminals (pcfg) (remove-duplicates (mapcar #'second pcfg)))
+
+(defun ch23-inside (pcfg start words)
+  (let ((nonterminals (ch23-nonterminals pcfg))
+	(memo (make-hash-table :test #'equal))
+	(n (length words)))
+    (labels ((inside (x i k)
+	       (cond ((not (member x nonterminals))
+		      (if (and (= k (+ i 1)) (eq (nth i words) x)) 1 0))
+		     (t (let ((key (list x i k)))
+			  (multiple-value-bind (value found) (gethash key memo)
+			    (if found
+				value
+			      (progn
+				(setf (gethash key memo) 0)
+				(setf (gethash key memo)
+				      (loop for rule in pcfg
+					    when (eq (second rule) x)
+					      sum (* (first rule) (parts (cddr rule) i k)))))))))))
+	     (parts (symbols i k)
+	       (if (null symbols)
+		   (if (= i k) 1 0)
+		 (loop for j from i to k
+		       sum (let ((first (inside (first symbols) i j)))
+			     (if (zerop first) 0 (* first (parts (rest symbols) j k))))))))
+      (inside start 0 n))))
+
+(defun ch23-pcfg-grammar (pcfg start)
+  "The grammar of PCFG for the chart parser: a rule whose right-hand side
+  is one word goes in the lexicon."
+  (let ((nonterminals (ch23-nonterminals pcfg)))
+    (ch23-grammar
+     (loop for (nil lhs . rhs) in pcfg
+	   when (and (= (length rhs) 1) (not (member (first rhs) nonterminals)))
+	     collect (list lhs '-> (first rhs)))
+     (loop for (nil lhs . rhs) in pcfg
+	   unless (and (= (length rhs) 1) (not (member (first rhs) nonterminals)))
+	     collect (list* lhs '-> rhs))
+     start)))
+
+(defun ch23-tree-probability (tree pcfg)
+  "The product of the probabilities of the rules used in a parse TREE."
+  (if (atom tree)
+      1
+    (let* ((labels (mapcar #'(lambda (c) (if (consp c) (first c) c)) (rest tree)))
+	   (rule (find-if #'(lambda (r) (and (eq (second r) (first tree))
+					     (equal (cddr r) labels)))
+			  pcfg)))
+      (* (first rule)
+	 (reduce #'* (mapcar #'(lambda (c) (ch23-tree-probability c pcfg)) (rest tree)))))))
+
+(defun ch23-check-pcfg (pcfg start phrases)
+  "For each phrase: does the chart parser accept it exactly when its inside
+  probability is positive, does every parse yield it, and is the sum of the
+  probabilities of the parses its inside probability?"
+  (let ((grammar (ch23-pcfg-grammar pcfg start)))
+    (every #'(lambda (phrase)
+	       (let ((parses (chart-parses phrase grammar))
+		     (p (ch23-inside pcfg start phrase)))
+		 (and (eq (not (null parses)) (> p 0))
+		      (every #'(lambda (tree) (equal (ch23-tree-yield tree) phrase)) parses)
+		      (= p (sum parses #'(lambda (tree) (ch23-tree-probability tree pcfg)))))))
+	   phrases)))
+
+(defparameter *ch23-vp-pcfg*
+  '((1/10 VP Verb) (1/5 VP Copula Adjective) (1/2 VP Verb Det Noun) (1/5 VP VP Adverb)
+    (1 Det the) (1/2 Verb is) (1/2 Verb shoots) (4/5 Copula is) (1/5 Copula seems)
+    (1/2 Adjective unwell) (1/2 Adjective well) (1/2 Adverb well) (1/2 Adverb badly)
+    (3/5 Noun duck) (2/5 Noun well)))
+
+(defparameter *ch23-np-pcfg*
+  '((3/5 NP Det AdjString Noun) (2/5 NP Det NounNounCompound)
+    (1/2 AdjString Adj AdjString) (1/2 AdjString)
+    (1 NounNounCompound Noun Noun) (4/5 Det the) (1/5 Det a)
+    (1/2 Adj small) (1/2 Adj green) (3/5 Noun village) (2/5 Noun green)))
+
+;;; A two-state HMM as a PCFG (exercise 23.2): S -> N_s with the prior of s,
+;;; N_s -> w N_t emits w and moves to t, N_s -> w emits the last word.
+
+(defparameter *ch23-hmm-prior* '((A . 3/5) (B . 2/5)))
+(defparameter *ch23-hmm-transition* '((A (A . 7/10) (B . 3/10)) (B (A . 1/5) (B . 4/5))))
+(defparameter *ch23-hmm-emission* '((A (x . 9/10) (y . 1/10)) (B (x . 3/10) (y . 7/10))))
+
+(defun ch23-hmm-state-symbol (s) (if (eq s 'A) 'NA 'NB))
+
+(defun ch23-hmm-pcfg ()
+  (append
+   (loop for (s . p) in *ch23-hmm-prior* collect (list p 'S (ch23-hmm-state-symbol s)))
+   (loop for (s . emissions) in *ch23-hmm-emission*
+	 nconc (loop for (w . e) in emissions
+		     nconc (cons (list e (ch23-hmm-state-symbol s) w)
+				 (loop for (u . a) in (cdr (assoc s *ch23-hmm-transition*))
+				       collect (list (* e a) (ch23-hmm-state-symbol s) w
+						     (ch23-hmm-state-symbol u))))))))
+
+(defun ch23-hmm-forward (words)
+  "P(words) by the forward algorithm of the HMM."
+  (flet ((emit (s w) (cdr (assoc w (cdr (assoc s *ch23-hmm-emission*))))))
+    (let ((f (mapcar #'(lambda (s) (* (cdr (assoc s *ch23-hmm-prior*)) (emit s (first words))))
+		     '(A B))))
+      (dolist (w (rest words) (sum f))
+	(setf f (mapcar #'(lambda (u)
+			    (* (emit u w)
+			       (sum (mapcar #'(lambda (s fs)
+						(* fs (cdr (assoc u (cdr (assoc s *ch23-hmm-transition*))))))
+					    '(A B) f))))
+			'(A B)))))))
+
+;;; Ordering phrases by bigram probability (exercise 23.20)
+
+(defun ch23-permutations (list)
+  (if (null list)
+      (list nil)
+    (loop for x in list
+	  nconc (mapcar #'(lambda (p) (cons x p))
+			(ch23-permutations (remove x list :count 1 :test #'eq))))))
+
+(defun ch23-bigram-log-probability (words bigrams unigrams vocabulary)
+  "The add-one log probability of the bigrams of WORDS."
+  (loop for (a b) on words
+	while b
+	sum (log (/ (+ 1 (gethash (list a b) (ngram-model-counts bigrams) 0))
+		    (+ (gethash a unigrams 0) vocabulary)))))
+
 (deftest exercises-ch23
   "Test the exercises of chapter 23"
 
@@ -193,4 +325,58 @@
   ((mapcar #'(lambda (s) (ch23-accepts-p s ch23-np))
 	   '((agents) (an agent) (the agents) (agent) (an agents)))
    '(t t t nil nil))
+
+  ;; 23-Natural-Language-For-Communication/ex_2
+  "ch23-ex02: the PCFG of an HMM gives every string its forward probability"
+  ((setq ch23-hmm-pcfg (ch23-hmm-pcfg)))
+  ((loop for n from 1 to 4
+	 always (loop for s in (ch23-all-strings '(x y) n)
+		      always (= (ch23-inside ch23-hmm-pcfg 'S s) (ch23-hmm-forward s))))
+   t)
+
+  ;; 23-Natural-Language-For-Communication/ex_3
+  "ch23-ex03: the VP grammar accepts exactly the phrases of positive"
+  "probability, and P('is well well') is the sum over its parses"
+  ((mapcar #'(lambda (s) (> (ch23-inside *ch23-vp-pcfg* 'VP s) 0))
+	   '((shoots the duck well well well) (seems the well well)
+	     (shoots the unwell well badly)))
+   '(t nil nil))
+  ((ch23-check-pcfg *ch23-vp-pcfg* 'VP
+		    '((is well well) (shoots the duck well well well) (seems the well well)
+		      (shoots the unwell well badly) (is) (seems unwell badly)))
+   t)
+  ((length (chart-parses '(is well well) (ch23-pcfg-grammar *ch23-vp-pcfg* 'VP))) (> * 1))
+
+  ;; 23-Natural-Language-For-Communication/ex_4
+  "ch23-ex04: with the empty AdjString, the NP grammar accepts exactly the"
+  "phrases of positive probability, and P('the green green') sums its parses"
+  ((mapcar #'(lambda (s) (> (ch23-inside *ch23-np-pcfg* 'NP s) 0))
+	   '((a small green village) (a green green green) (a small village green)))
+   '(t t nil))
+  ((ch23-check-pcfg *ch23-np-pcfg* 'NP
+		    '((the green green) (a small green village) (a green green green)
+		      (a small village green) (the village) (a village green)))
+   t)
+  ((length (chart-parses '(the green green) (ch23-pcfg-grammar *ch23-np-pcfg* 'NP)))
+   (> * 1))
+
+  ;; 23-Natural-Language-For-Communication/ex_20
+  "ch23-ex20: the most probable order of 4 words under a bigram model of"
+  "Pride and Prejudice recovers the original phrase far above chance (1/24)"
+  ((let* ((text (text-words (read-aima-data-text "EN-text/pride.txt")))
+	  (train (subseq text 0 100000))
+	  (test (coerce (subseq text 100000) 'vector))
+	  (bigrams (make-ngram-model 2 train))
+	  (unigrams (make-hash-table :test #'equal)))
+     (dolist (w train) (incf (gethash w unigrams 0)))
+     #+sbcl (setf *random-state* (sb-ext:seed-random-state 20))
+     (loop repeat 100
+	   count (let* ((start (random (- (length test) 4)))
+			(phrase (coerce (subseq test start (+ start 4)) 'list))
+			(vocabulary (+ 1 (hash-table-count unigrams))))
+		   (equal phrase
+			  (the-biggest #'(lambda (p) (ch23-bigram-log-probability
+						      p bigrams unigrams vocabulary))
+				       (ch23-permutations phrase))))))
+   (>= * 20))
   )

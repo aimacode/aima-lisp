@@ -329,7 +329,7 @@
   "Tests of the exercises of chapter 21"
   ("learning" / "test-exercises-ch21"))
 
-(def-aima-system exercises-ch22 (language)
+(def-aima-system exercises-ch22 (language learning)
   "Tests of the exercises of chapter 22"
   ("language" / "test-exercises-ch22"))
 

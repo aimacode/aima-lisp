@@ -199,6 +199,124 @@
 					      (length goals)))
 		     #'backprop-update :limit 100))))
 
+;;; Tree size, the smallest consistent tree, chi-squared pruning, missing
+;;; values and the gain ratio (exercises 18.9 and 18.11 to 18.13)
+
+(defun ch18-tree-forks (tree)
+  "The number of tests in a decision tree."
+  (if (atom tree)
+      0
+    (+ 1 (sum (cdr tree) #'(lambda (branch) (ch18-tree-forks (cdr branch)))))))
+
+(defun ch18-minimal-forks (examples attributes goal)
+  "The least number of tests of a tree consistent with EXAMPLES, by
+  exhaustive search over the attribute to test at each node."
+  (if (every #'(lambda (e) (eql (attribute-value goal e)
+				(attribute-value goal (first examples))))
+	     examples)
+      0
+    (let ((best nil))
+      (dolist (a attributes best)
+	(let ((parts (mapcar #'(lambda (v)
+				 (remove-if-not #'(lambda (e) (eql (attribute-value a e) v))
+						examples))
+			     (attribute-values a))))
+	  (unless (some #'null parts)
+	    (let ((rest (remove a attributes)))
+	      (let ((size (+ 1 (sum parts #'(lambda (part)
+					     (or (ch18-minimal-forks part rest goal)
+						 1000))))))
+		(when (or (null best) (< size best))
+		  (setf best size))))))))))
+
+(defun ch18-chi-squared (attribute examples goal)
+  "The deviation of the split of EXAMPLES on ATTRIBUTE from the class
+  proportions of EXAMPLES."
+  (let ((n (length examples)))
+    (loop for v in (attribute-values attribute)
+	  sum (let ((part (remove-if-not #'(lambda (e) (eql (attribute-value attribute e) v))
+					 examples)))
+		(loop for c in (attribute-values goal)
+		      sum (let ((expected (/ (* (count c examples :key #'(lambda (e) (attribute-value goal e)))
+						(length part))
+					     n)))
+			    (if (zerop expected)
+				0
+			      (/ (square (- (count c part :key #'(lambda (e) (attribute-value goal e)))
+					    expected))
+				 expected))))))))
+
+(defun ch18-chi2-tree (examples attributes goal top-down &optional (critical 3.841))
+  "Decision tree learning with chi-squared pruning: TOP-DOWN refuses a split
+  that is not significant; otherwise the full tree is grown and a test
+  whose branches are all leaves is cut when it is not significant."
+  (if (or (null attributes)
+	  (every #'(lambda (e) (eql (attribute-value goal e)
+				    (attribute-value goal (first examples))))
+		 examples))
+      (majority examples goal)
+    (let ((a (the-biggest #'(lambda (a) (ch18-gain a examples goal)) attributes)))
+      (if (and top-down (< (ch18-chi-squared a examples goal) critical))
+	  (majority examples goal)
+	(let ((tree (cons a (mapcar #'(lambda (v)
+					(let ((part (remove-if-not
+						     #'(lambda (e) (eql (attribute-value a e) v))
+						     examples)))
+					  (cons v (if part
+						      (ch18-chi2-tree part (remove a attributes)
+								      goal top-down critical)
+						    (majority examples goal)))))
+				    (attribute-values a)))))
+	  (if (and (not top-down)
+		   (every #'(lambda (branch) (atom (cdr branch))) (cdr tree))
+		   (< (ch18-chi-squared a examples goal) critical))
+	      (majority examples goal)
+	    tree))))))
+
+(defun ch18-classify-with-missing (tree example examples goal)
+  "Class weights, as an alist, for an EXAMPLE whose missing attributes are
+  absent: at a test on a missing attribute every branch is followed, weighted
+  by the fraction of the training EXAMPLES reaching the node that take it."
+  (if (atom tree)
+      (list (cons tree 1))
+    (let* ((a (car tree))
+	   (value (attribute-value a example)))
+      (if value
+	  (ch18-classify-with-missing
+	   (cdr (assoc value (cdr tree))) example
+	   (remove-if-not #'(lambda (e) (eql (attribute-value a e) value)) examples) goal)
+	(let ((weights nil))
+	  (dolist (branch (cdr tree) weights)
+	    (let ((reaching (remove-if-not #'(lambda (e) (eql (attribute-value a e) (car branch)))
+					   examples)))
+	      (when reaching
+		(dolist (cw (ch18-classify-with-missing (cdr branch) example reaching goal))
+		  (let ((entry (assoc (car cw) weights)))
+		    (unless entry
+		      (push (setf entry (cons (car cw) 0)) weights))
+		    (incf (cdr entry) (* (cdr cw) (/ (length reaching) (length examples))))))))))))))
+
+(defun ch18-gain-ratio (attribute examples goal)
+  "The information gain of ATTRIBUTE over its intrinsic information."
+  (let* ((n (length examples))
+	 (intrinsic (- (loop for v in (attribute-values attribute)
+			     sum (let ((p (/ (count v examples
+						    :key #'(lambda (e) (attribute-value attribute e)))
+					     n)))
+				   (if (zerop p) 0 (* p (log p 2))))))))
+    (if (zerop intrinsic) 0 (/ (ch18-gain attribute examples goal) intrinsic))))
+
+(defparameter *ch18-ex9*
+  (ch18-problem '(a1 a2 a3) 'y
+		'((1 0 0 1) (0 0 0 0) (1 0 1 0) (0 0 1 1) (1 1 1 0)))
+  "Five examples on which the greedy tree is larger than the smallest one.")
+
+(defparameter *ch18-xor2*
+  (ch18-problem '(a b) 'y
+		(loop repeat 10
+		      nconc (loop for x in (ch18-all-inputs 2)
+				  collect (append x (list (mod (sum x) 2)))))))
+
 (deftest exercises-ch18
   "Test the exercises of chapter 18"
 
@@ -405,4 +523,61 @@
 					      '((0 0) (1 0) (0 1)) labels))))))
    t)
   ((ch18-perceptron-accuracy *xor-boolean-problem*) (< * 1))
+
+  ;; 18-Learning-From-Examples/ex_9
+  "ch18-ex09: the greedy tree has more tests than the smallest consistent tree"
+  ((setq ch18-tree (decision-tree-learning *ch18-ex9*)))
+  ((ch18-consistent-p *ch18-ex9* ch18-tree #'dtpredict) t)
+  ((list (ch18-tree-forks ch18-tree)
+	 (ch18-minimal-forks (learning-problem-examples *ch18-ex9*)
+			     (learning-problem-attributes *ch18-ex9*) '(y 0 1)))
+   (> (first *) (second *)))
+
+  ;; 18-Learning-From-Examples/ex_11
+  "ch18-ex11: on XOR, chi-squared pruning removes the split top-down only"
+  ((mapcar #'(lambda (a) (ch18-gain a (learning-problem-examples *ch18-xor2*) '(y 0 1)))
+	   (learning-problem-attributes *ch18-xor2*))
+   (every #'zerop *))
+  ((ch18-chi2-tree (learning-problem-examples *ch18-xor2*)
+		   (learning-problem-attributes *ch18-xor2*) '(y 0 1) t)
+   (atom *))
+  ((setq ch18-tree (ch18-chi2-tree (learning-problem-examples *ch18-xor2*)
+				   (learning-problem-attributes *ch18-xor2*) '(y 0 1) nil)))
+  ((ch18-tree-depth ch18-tree) 2)
+  ((ch18-consistent-p *ch18-xor2* ch18-tree #'dtpredict) t)
+
+  ;; 18-Learning-From-Examples/ex_12
+  "ch18-ex12: classification with missing values gives class weights summing to 1"
+  ((setq ch18-tree (decision-tree-learning *restaurant-multivalued-problem*)
+	 ch18-restaurant (learning-problem-examples *restaurant-multivalued-problem*)))
+  ((every #'(lambda (e)
+	      (equal (ch18-classify-with-missing ch18-tree e ch18-restaurant '(willwait yes no))
+		     (list (cons (first (dtpredict ch18-tree e)) 1))))
+	  ch18-restaurant)
+   t)
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 12))
+	  (every #'(lambda (e)
+		     (let* ((missing (sample-without-replacement
+				      3 (mapcar #'attribute-name
+						(learning-problem-attributes
+						 *restaurant-multivalued-problem*))))
+			    (damaged (remove-if #'(lambda (pair) (member (car pair) missing))
+						e))
+			    (weights (ch18-classify-with-missing ch18-tree damaged ch18-restaurant
+								 '(willwait yes no))))
+		       (and weights (= 1 (sum weights #'cdr)))))
+		 ch18-restaurant))
+   t)
+
+  ;; 18-Learning-From-Examples/ex_13
+  "ch18-ex13: a unique identifier wins the root by gain, not by gain ratio"
+  ((setq ch18-ids (loop for e in ch18-restaurant for i from 0
+			collect (append e (list (cons 'id i))))
+	 ch18-id-attributes (cons (cons 'id (loop for i from 0 below (length ch18-restaurant)
+						  collect i))
+				  (learning-problem-attributes *restaurant-multivalued-problem*))))
+  ((attribute-name (car (dtl ch18-ids ch18-id-attributes '(willwait yes no)))) 'id)
+  ((attribute-name (the-biggest #'(lambda (a) (ch18-gain-ratio a ch18-ids '(willwait yes no)))
+				ch18-id-attributes))
+   (not (eq * 'id)))
   )
