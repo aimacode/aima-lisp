@@ -16,12 +16,14 @@
   (environment-state env))
 
 (defmethod update-fn ((env problem-solving-environment))
-  "Set the state to the result of executing the agent's action."
-  (setf (environment-state env)
-	(cdr (assoc (agent-action (first (environment-agents env)))
-		    (successors (problem-solving-environment-problem env) 
-				(environment-state env))
-		    :test #'equal))))
+  "Set the state to the result of executing the agent's action.  An action
+  that is not applicable (such as :STOP) leaves the state as it is."
+  (let ((next (assoc (agent-action (first (environment-agents env)))
+		     (successors (problem-solving-environment-problem env)
+				 (environment-state env))
+		     :test #'equal)))
+    (when next
+      (setf (environment-state env) (cdr next)))))
 
 (defmethod performance-measure ((env problem-solving-environment) agent)
   "Score of 1 for solving problem; 0 otherwise."
