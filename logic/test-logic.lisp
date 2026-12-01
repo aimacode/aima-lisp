@@ -380,4 +380,63 @@
 
   "The shopping world, a grid environment with a supermarket."
   ((shopping-world-p (make-shopping-world)) 't)
+  "Edge cases: the constants, and a single symbol."
+  ((validity 'true) 'valid)
+  ((validity 'false) 'unsatisfiable)
+  ((->prefix "P") 'P)
+  ((->cnf 'P) 'P)
+  ((->cnf '(not (not P))) 'P)
+  ((dpll-satisfiable 'true) t)
+  ((dpll-satisfiable 'false) nil)
+  ((dpll-satisfiable "P") '((P . t)))
+  ((cdcl-satisfiable "P") (pl-satisfies-p * "P"))
+  ((walksat nil) t)
+  ((walksat '("P")) '((P . t)))
+  "Edge cases: an empty KB entails only the valid sentences, an inconsistent"
+  "one entails everything, and a retracted sentence is no longer entailed."
+  ((pl-resolution (make-prop-kb) "P") nil)
+  ((pl-resolution (make-prop-kb) "P | ~P") t)
+  ((pl-resolution "P ^ ~P" "Q") t)
+  ((ask (make-prop-kb) "P") nil)
+  ((let ((kb (make-prop-kb)))
+     (tell kb "P")
+     (retract kb "P")
+     (ask kb "P"))
+   nil)
+  ((pl-fc-entails (make-prop-definite-kb) "Q") nil)
+  ((pl-fc-entails '("A") "A") t)
+  "Edge cases: SATPlan from a goal state, and map coloring with one color."
+  ((satplan 'A transition0 'A 2) nil)
+  ((dpll-satisfiable (make-map-coloring-sat '(R) *australia-neighbors*)) nil)
+  "Edge cases of unification and substitution."
+  ((unify '$x '$x) +no-bindings+)
+  ((unify 'A 'A) +no-bindings+)
+  ((unify '$x '(F $x)) +fail+)
+  ((subst-bindings +no-bindings+ '(P $x)) '(P $x))
+  ((subst-bindings +fail+ '(P $x)) nil)
+  ((unify-mm '(P A) '(P A)) +no-bindings+)
+  "Edge cases of first-order inference: empty KBs, a query that is a premise."
+  ((fol-fc-ask (make-fol-definite-kb) "P(A)") +fail+)
+  ((ask-patterns (make-horn-kb) "P(x)" "x") nil)
+  ((->minimal-cnf 'P) '((P)))
+  ((fol-resolution nil "P(A)") nil)
+  ((fol-resolution '("P(A)") "P(A)") t)
+  ((fol-resolution '("P(x)") "P(A)") t)
+  ((demodulate "Equal(F(x),G(x))" "P(A)") '(P A))
+  ((paramodulate "P(A)" "Q(A)") nil)
+  ((fol-subsumes? nil '((P A))) t)
+  ((prolog-append-solutions nil nil (make-prolog-var)) '((nil nil nil)))
+  "Backward chaining on AND and OR goals solves each goal once."
+  ((let ((n 0) (kb (make-horn-kb)))
+     (tell kb '(P A))
+     (back-chain-each kb (list '(or (Q A) (P A))) +no-bindings+
+		      #'(lambda (b) (declare (ignore b)) (incf n)))
+     (back-chain-each kb (list '(and (P A) (P A))) +no-bindings+
+		      #'(lambda (b) (declare (ignore b)) (incf n)))
+     n)
+   2)
+  "A Skolem constant is not a variable: Exists(x,P(x)) does not entail P(A)."
+  ((fol-resolution '((exists ($x) (P $x))) '(P A)) nil)
+  "Resolution needs the factors of the input clauses here:"
+  ((fol-resolution '("P(x) | P(y)") "P(u) ^ P(v)") t)
   )
