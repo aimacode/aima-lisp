@@ -553,19 +553,20 @@
 
   ;; 9-Inference-In-First-Order-Logic/ex_10
   "ch09-ex10: as in the community answer, one definite clause and 9 ground"
-  "facts encode any 3-SAT problem (1 for true, 0 for false)"
+  "facts encode any 3-SAT problem (1 for true, 0 for false; Neg and"
+  "Either are the Not and Or of the answer, which here are connectives)"
   ((setq ch09-sat-facts
-	 (append '((Not 1 0) (Not 0 1))
+	 (append '((Neg 1 0) (Neg 0 1))
 		 (loop for a in '(1 0)
 		       append (loop for b in '(1 0)
 				    append (loop for c in '(1 0)
 						 unless (= 0 a b c)
-						 collect (list 'Or a b c)))))))
+						 collect (list 'Either a b c)))))))
   ((length ch09-sat-facts) 9)
   ((flet ((sat-clause (clauses)
 	    (flet ((lit (l) (intern (format nil "$~A~D" (if (> l 0) "X" "N") (abs l)))))
-	      `(=> (and ,@(loop for i from 1 to 3 collect (list 'Not (lit i) (lit (- i))))
-			,@(mapcar #'(lambda (c) (cons 'Or (mapcar #'lit c))) clauses))
+	      `(=> (and ,@(loop for i from 1 to 3 collect (list 'Neg (lit i) (lit (- i))))
+			,@(mapcar #'(lambda (c) (cons 'Either (mapcar #'lit c))) clauses))
 		   Satisfiable))))
      (list (not (null (ask (ch09-horn-kb (append ch09-sat-facts
 						  (list (sat-clause '((1 2 -3) (-1 2 3)
