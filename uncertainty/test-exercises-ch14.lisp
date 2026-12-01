@@ -457,16 +457,72 @@
 	  (incf (cdr (assoc (event-value query state) counts))))))
     (normalize-distribution counts)))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch14-inhibited-net ()
+  "Noisy-OR with an inhibitor root I_C for each cause C, of prior q_C, and
+  the deterministic E_C = C ^ ~I_C; Fever is the OR of the E_C."
+  (bayes-net
+   (append
+    (mapcar #'(lambda (c) (list (car c) () (cdr c))) *ch14-cause-priors*)
+    (mapcar #'(lambda (c) (list (intern (format nil "I-~A" (car c))) () (cdr c)))
+	    *ch14-inhibitions*)
+    (mapcar #'(lambda (c)
+		(let ((i (intern (format nil "I-~A" (car c)))))
+		  (list (intern (format nil "E-~A" (car c))) (list (car c) i)
+			'(((t t) . 0) ((t nil) . 1) ((nil t) . 0) ((nil nil) . 0)))))
+	    *ch14-inhibitions*)
+    (let ((es (mapcar #'(lambda (c) (intern (format nil "E-~A" (car c)))) *ch14-inhibitions*)))
+      (list (list 'fever es
+		  (mapcar #'(lambda (vals) (cons vals (if (some #'identity vals) 1 0)))
+			  (all-assignments es))))))))
+
+(defun ch14-answer-soccer-net ()
+  "The soccer network with the table of P(win | d) of the community answer,
+  P(loss | d) = P(win | -d)."
+  (let* ((win '((-3 . 1/20) (-2 . 1/10) (-1 . 1/5) (0 . 7/20) (1 . 1/2) (2 . 7/10) (3 . 17/20)))
+	 (prior '((0 . 1/4) (1 . 1/4) (2 . 1/4) (3 . 1/4)))
+	 (cpt (loop for a from 0 to 3
+		    nconc (loop for b from 0 to 3
+				collect (let ((w (cdr (assoc (- a b) win)))
+					      (l (cdr (assoc (- b a) win))))
+					  (cons (list a b)
+						(list (cons 'win w) (cons 'draw (- 1 w l))
+						      (cons 'loss l))))))))
+    (bayes-net `((a () ,prior (0 1 2 3))
+		 (b () ,prior (0 1 2 3))
+		 (c () ,prior (0 1 2 3))
+		 (ab (a b) ,cpt (win draw loss))
+		 (ac (a c) ,cpt (win draw loss))
+		 (bc (b c) ,cpt (win draw loss))))))
+
+(defun ch14-round (x digits)
+  (/ (round (* x (expt 10 digits))) (expt 10 digits)))
+
 (deftest exercises-ch14
   "Test the exercises of chapter 14"
 
   ;; 14-Probabilistic-Reasoning/ex_1
   "ch14-ex01: the coin drawn after two heads and a tail (0.2, 0.6, 0.8)"
   ((ch14-coin-check 1/5 3/5 4/5) *)
+  "As in the community answer"
+  ((mapcar #'(lambda (c) (ch14-round (ch14-p (enumeration-ask 'coin '((x1 . t) (x2 . t) (x3 . nil))
+							   (ch14-coin-net 1/5 3/5 4/5))
+					     c)
+				    3))
+	   '(a b c))
+   '(105/1000 474/1000 421/1000))
 
   ;; 14-Probabilistic-Reasoning/ex_2
   "ch14-ex02: the coin drawn after two heads and a tail (0.3, 0.6, 0.75)"
   ((ch14-coin-check 3/10 3/5 3/4) *)
+  "As in the community answer"
+  ((mapcar #'(lambda (c) (ch14-round (ch14-p (enumeration-ask 'coin '((x1 . t) (x2 . t) (x3 . nil))
+							   (ch14-coin-net 3/10 3/5 3/4))
+					     c)
+				    3))
+	   '(a b c))
+   '(181/1000 414/1000 405/1000))
 
   ;; 14-Probabilistic-Reasoning/ex_3
   "ch14-ex03: P(z | y) on a chain X -> Y -> Z is the CPT entry of Z"
@@ -489,6 +545,18 @@
 	   (ch14-p (enumeration-ask 'burglary '((alarm . t) (earthquake . t))
 				    *burglary-net*))))
    (> * 1e-3))
+  "As in the community answer: P(b | a), P(e | a), P(b | a, e) and"
+  "P(a, b, e) / P(a)"
+  ((list (ch14-round (ch14-p (enumeration-ask 'burglary '((alarm . t)) *burglary-net*)) 4)
+	 (ch14-round (ch14-p (enumeration-ask 'earthquake '((alarm . t)) *burglary-net*)) 4)
+	 (ch14-round (ch14-p (enumeration-ask 'burglary '((alarm . t) (earthquake . t))
+					      *burglary-net*))
+		     4)
+	 (ch14-round (/ (ch14-joint-entry *burglary-net* '((alarm . t) (burglary . t)
+							   (earthquake . t)))
+			(ch14-joint-entry *burglary-net* '((alarm . t))))
+		     5))
+   (approximately-equal * '(0.3736 0.2310 0.0033 0.00076) 1e-6))
 
   ;; 14-Probabilistic-Reasoning/ex_6
   "ch14-ex06: given its Markov blanket {Alarm}, JohnCalls tells nothing"
@@ -515,6 +583,17 @@
 		       (ch14-evidence-combinations (remove query variables))))
 	    variables))
    *)
+  "As in the community answer: inhibitor roots I_C and deterministic E_C ="
+  "C ^ ~I_C give the noisy-OR, e.g., 0.88 for a cold and the flu"
+  ((let ((inhibited (ch14-inhibited-net)) (noisy (ch14-noisy-or-net)))
+     (every #'(lambda (e)
+		(= (ch14-p (enumeration-ask 'fever e inhibited))
+		   (ch14-p (enumeration-ask 'fever e noisy))))
+	    (ch14-evidence-combinations '(cold flu malaria))))
+   t)
+  ((ch14-p (enumeration-ask 'fever '((cold . t) (flu . t) (malaria . nil))
+			    (ch14-inhibited-net)))
+   22/25)
 
   ;; 14-Probabilistic-Reasoning/ex_14
   "ch14-ex14: the CPT of a telescope sums to 1, and M1 = 1, M2 = 3 rule out"
@@ -531,6 +610,17 @@
 		  (eq (zerop likelihood) (zerop (probability-of n posterior)))))
 	    '(1 2 3)))
    *)
+  "As in the community answer: the table of P(M1 | N), with e/2 for each"
+  "direction of error (e = 0.1, f = 0.05), and the numbers of stars"
+  "compatible with M1 = 1 and M2 = 3 when N goes up to 10"
+  ((mapcar #'(lambda (row) (mapcar #'cdr (cdr row))) (ch14-telescope-cpt 1/10 1/20))
+   (let ((e 1/10) (f 1/20))
+     (equal * (list (list (+ f (* e 1/2 (- 1 f))) (* (- 1 e) (- 1 f)) (* e 1/2 (- 1 f)) 0 0)
+		    (list f (* e 1/2 (- 1 f)) (* (- 1 e) (- 1 f)) (* e 1/2 (- 1 f)) 0)
+		    (list f 0 (* e 1/2 (- 1 f)) (* (- 1 e) (- 1 f)) (* e 1/2 (- 1 f)))))))
+  ((flet ((possible (n m) (or (<= (abs (- m n)) 1) (if (<= n 3) (= m 0) (<= m (- n 3))))))
+     (loop for n from 0 to 10 when (and (possible n 1) (possible n 3)) collect n))
+   '(2 4 6 7 8 9 10))
 
   ;; 14-Probabilistic-Reasoning/ex_15
   "ch14-ex15: P(N | M1 = 2, M2 = 2) by enumeration and written out"
@@ -538,6 +628,12 @@
    (approximately-equal * (ch14-telescope-posterior 1/10 1/100 2 2) 1e-5))
   ((enumeration-ask 'n '((m1 . 1) (m2 . 3)) (ch14-telescope-net 1/5 1/20))
    (approximately-equal * (ch14-telescope-posterior 1/5 1/20 1 3) 1e-5))
+  "As in the community answer: <(e/2)^2, (1 - e)^2, (e/2)^2> normalized,"
+  "with e = 0.1"
+  ((enumeration-ask 'n '((m1 . 2) (m2 . 2)) (ch14-telescope-net 1/10 1/20))
+   (and (= (probability-of 2 *) (/ 81/100 (+ 81/100 (* 2 1/400))))
+	(equal (mapcar #'(lambda (n) (ch14-round (probability-of n *) 4)) '(1 2 3))
+	       '(31/10000 9939/10000 31/10000))))
 
   ;; 14-Probabilistic-Reasoning/ex_16
   "ch14-ex16: a joint entry of the politics network, and P(J | b, i, m)"
@@ -549,11 +645,25 @@
     1e-5))
   ((ch14-p (enumeration-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
    (= * (+ (* 9/10 9/10) (* 1/10 0))))
+  "As in the community answer: 0.2916 and 0.81"
+  ((list (ch14-joint-entry *ch14-politics-net* '((b . t) (m . nil) (i . t) (g . t) (j . t)))
+	 (ch14-p (enumeration-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*)))
+   '(729/2500 81/100))
 
   ;; 14-Probabilistic-Reasoning/ex_17
   "ch14-ex17: another joint entry of the politics network"
   ((ch14-joint-entry *ch14-politics-net* '((b . t) (m . t) (i . t) (g . nil) (j . t)))
    (= * (* 9/10 1/10 9/10 (- 1 9/10) 0)))
+  "As in the community answer: 0 and 0.81, and G independent of B and M"
+  "given ~I"
+  ((list (ch14-joint-entry *ch14-politics-net* '((b . t) (m . t) (i . t) (g . nil) (j . t)))
+	 (ch14-p (enumeration-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
+	 (loop for b in '(t nil)
+	       always (loop for m in '(t nil)
+			    always (= 0 (ch14-p (enumeration-ask 'g (list (cons 'b b) '(i . nil)
+									  (cons 'm m))
+								 *ch14-politics-net*))))))
+   '(0 81/100 t))
   ((ch14-p (enumeration-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
    (approximately-equal
     * (ch14-p (elimination-ask 'j '((b . t) (i . t) (m . t)) *ch14-politics-net*))
@@ -577,6 +687,18 @@
   ((let ((last-counts (car (last ch14-counts))))
      (< (second last-counts) (first last-counts)))
    *)
+  "As in the community answer: P(B | j, m) = 0.284, and the CPT lookups of"
+  "enumeration, 3 * 2^(n-1) - 2 on the chains"
+  ((ch14-round (ch14-p (elimination-ask 'burglary '((johncalls . t) (marycalls . t))
+					*burglary-net*))
+	       3)
+   284/1000)
+  ((mapcar #'first ch14-counts) '(22 46 94 190 382 766))
+  ((list (ch14-count-calls '(bn-probability)
+			   #'(lambda () (enumeration-ask 'burglary '((johncalls . t) (marycalls . t))
+							 *burglary-net*)))
+	 (mapcar #'second ch14-counts))
+   '(30 (12 16 20 24 28 32)))
 
   ;; 14-Probabilistic-Reasoning/ex_19
   "ch14-ex19: 3-SAT as a Bayes net: 2^n P(sat) counts the models"
@@ -594,6 +716,11 @@
 					  '(x1 x2 x3) signs))
 			      (all-assignments '(x1 x2 x3))))
    0)
+  "As in the community answer: (X1 | X2 | ~X3) ^ (~X1 | X2 | X3) has 12"
+  "models over X0..X3"
+  ((ch14-p (enumeration-ask 'ch14-sat nil (ch14-sat-net '(x0 x1 x2 x3)
+							'((x1 x2 (not x3)) ((not x1) x2 x3)))))
+   12/16)
 
   ;; 14-Probabilistic-Reasoning/ex_21
   "ch14-ex21: the stationary distribution of the Gibbs chain for"
@@ -607,6 +734,17 @@
    (approximately-equal
     * (ch14-p (enumeration-ask 'rain '((sprinkler . t) (wetgrass . t)) *sprinkler-net*))
     1e-5))
+  "As in the community answer: the matrix, its stationary distribution, and"
+  "P(rain | sprinkler, wetgrass) = 0.3204"
+  ((approximately-equal ch14-q '((0.6296 0.0926 0.2778 0) (0.4074 0.1164 0 0.4762)
+				 (0.2222 0 0.3856 0.3922) (0 0.0238 0.1078 0.8683))
+			1e-4)
+   t)
+  ((ch14-stationary ch14-q)
+   (approximately-equal (coerce * 'list) '(0.1424 0.0324 0.1780 0.6472) 1e-4))
+  ((ch14-round (ch14-p (enumeration-ask 'rain '((sprinkler . t) (wetgrass . t)) *sprinkler-net*))
+	       4)
+   3204/10000)
 
   ;; 14-Probabilistic-Reasoning/ex_4
   "ch14-ex04: reversing X -> Y keeps the joint distribution and does not"
@@ -621,6 +759,10 @@
 		       (member 'y (bn-node-parents (bn-variable-node 'x reversed)))
 		       (not (member 'x (bn-node-parents (bn-variable-node 'y reversed)))))))
    t)
+  "As in the community answer: 15 and 27 parameters"
+  ((let ((bn (ch14-random-uvwxy-net)))
+     (list (ch14-parameters bn) (ch14-parameters (ch14-reverse-arc bn 'x 'y))))
+   '(15 27))
 
   ;; 14-Probabilistic-Reasoning/ex_7
   "ch14-ex07: the gene of the child in network (a), and the equilibrium"
@@ -632,6 +774,11 @@
    t)
   ((ch14-handedness-map 1/2 1/20) 1/2)
   ((ch14-p (enumeration-ask 'gc nil (ch14-handedness-net 1/2 1/20))) 1/2)
+  "As in the community answer: 0.14, 0.5 and 0.77 for q = 0.1, 0.5, 0.8"
+  ((mapcar #'(lambda (q) (ch14-round (ch14-p (enumeration-ask 'gc nil (ch14-handedness-net q 1/20)))
+				     2))
+	   '(1/10 1/2 4/5))
+   '(14/100 1/2 77/100))
 
   ;; 14-Probabilistic-Reasoning/ex_11
   "ch14-ex11: samples of a two-node linear Gaussian network have the"
@@ -660,6 +807,10 @@
    (and (approximately-equal (first *) 4 0.15)
 	(approximately-equal (second *) (* 0.5 4) 0.1)
 	(approximately-equal (third *) (+ (* 0.25 4) 1) 0.1)))
+  "The analytic covariance of the community answer"
+  ((let ((s1 2) (a 1/2) (s2 1))
+     (list (list (* s1 s1) (* a s1 s1)) (list (* a s1 s1) (+ (* a a s1 s1) (* s2 s2)))))
+   '((4 2) (2 2)))
   "The density of the linear Gaussian node is that of N(a x1 + b, s2^2)"
   ((hybrid-bn-probability (second ch14-gaussian-net) 0.1d0 '((x1 . 0.7d0)))
    (approximately-equal * (let ((z (- 0.1d0 (* 0.5d0 0.7d0) -1)))
@@ -680,6 +831,10 @@
     1e-5))
 
   ;; 14-Probabilistic-Reasoning/ex_20
+  "As in the community answer: y does not appear in the posterior"
+  ((list (ch14-p (enumeration-ask 'temp '((a . t) (fa . nil) (fg . nil)) (ch14-nuclear-net 19/20 2/5)))
+	 (ch14-p (enumeration-ask 'temp '((a . t) (fa . nil) (fg . nil)) (ch14-nuclear-net 19/20 9/10))))
+   (= (first *) (second *)))
   "ch14-ex20: the CDF sampler and an alias-table sampler match the target"
   ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1420)) t))
   ((setq ch14-target '((a . 0.1d0) (b . 0.25d0) (c . 0.05d0) (d . 0.4d0) (e . 0.2d0))))
@@ -698,6 +853,10 @@
 		    (length table)))
 	     '(a b c d e)))
    (approximately-equal * (mapcar #'cdr ch14-target) 1e-9))
+  "As in the community answer, for <0.1, 0.4, 0.2, 0.3>: the probabilities"
+  "0.4, 1, 0.8, 0.4 and the aliases 3, -, 3, 1"
+  ((coerce (ch14-alias-table '((0 . 1/10) (1 . 2/5) (2 . 1/5) (3 . 3/10))) 'list)
+   '((0 2/5 3) (1 1 nil) (2 4/5 3) (3 2/5 1)))
 
   ;; 14-Probabilistic-Reasoning/ex_24
   "ch14-ex24: the third match given A beats B and draws with C sums to one,"
@@ -713,5 +872,26 @@
    (every #'(lambda (o) (approximately-equal (probability-of o *)
 					      (probability-of o ch14-third) 0.03))
 	  '(win draw loss)))
+  "With the table of P(win | d) of the community answer: the third match"
+  "and the mean qualities of the teams"
+  ((let ((bn (ch14-answer-soccer-net)) (e '((ab . win) (ac . draw))))
+     (list (mapcar #'(lambda (o) (ch14-round (probability-of o (enumeration-ask 'bc e bn)) 3))
+		   '(win draw loss))
+	   (mapcar #'(lambda (team)
+		       (ch14-round (loop for (q . p) in (enumeration-ask team e bn) sum (* q p)) 2))
+		   '(a b c))))
+   '((29/100 251/1000 46/100) (194/100 102/100 161/100)))
+
+  ;; 14-Probabilistic-Reasoning/ex_9
+  "ch14-ex9: as in the community answer, the car network has 8 Boolean"
+  "variables, so 2^8 - 1 = 255 numbers for the joint, against 20 in the"
+  "network"
+  ((let ((parents '((IcyWeather) (Gas) (Battery IcyWeather) (StarterMotor IcyWeather)
+		    (Radio Battery) (Ignition Battery) (Starts Ignition Gas StarterMotor)
+		    (Moves Starts))))
+     (list (length parents) (- (expt 2 (length parents)) 1)
+	   (loop for p in parents sum (expt 2 (length (rest p))))))
+   '(8 255 20))
 
   )
+
