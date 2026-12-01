@@ -927,7 +927,7 @@
 		always (let ((w (loop repeat 4 collect (- (random 2d0) 1)))
 			     (x (cons 1d0 (loop repeat 3 collect (- (random 2d0) 1))))
 			     (h 1d-6))
-			 (flet ((p (w) (/ 1 (+ 1 (exp (- (loop for wi in w for xi in x sum (* wi xi)))))))))
+			 (flet ((p (w) (/ 1 (+ 1 (exp (- (loop for wi in w for xi in x sum (* wi xi))))))))
 			   (loop for i below 4
 				 always (let ((plus (copy-list w)) (minus (copy-list w)))
 					  (incf (nth i plus) h) (decf (nth i minus) h)
