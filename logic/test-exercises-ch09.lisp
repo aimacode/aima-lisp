@@ -230,6 +230,37 @@
 					  (exists ($y) (and (Animal $y)
 							    (HeadOf $h $y))))))))))
 
+;;; Backward chaining as in aima-python (FOL-BC-OR and FOL-BC-AND), which
+;;; records the goals of each call of FOL-BC-AND with bindings and goals, up
+;;; to the first answer.
+
+(defun ch09-traced-bc (clauses query)
+  "The list of the goal lists of the calls, after substitution, with the
+  variables of the rules written _."
+  (let ((log nil)
+	(query-variables (remove-if-not #'variable? (args query))))
+    (labels ((render (goals b)
+	       (mapcar #'(lambda (g)
+			   (subst-if '_ #'(lambda (x) (and (variable? x) (not (member x query-variables))))
+				     (subst-bindings b g)))
+		       goals))
+	     (bc-or (goal b fn)
+	       (dolist (clause clauses)
+		 (let* ((c (rename-variables clause))
+			(rule-p (eq (op c) '=>)))
+		   (bc-and (if rule-p (conjuncts (arg1 c)) nil)
+			   (unify (if rule-p (arg2 c) c) goal b)
+			   fn))))
+	     (bc-and (goals b fn)
+	       (cond ((eq b +fail+) nil)
+		     ((null goals) (funcall fn b))
+		     (t (push (render goals b) log)
+			(bc-or (subst-bindings b (first goals)) b
+			       #'(lambda (b1) (bc-and (rest goals) b1 fn)))))))
+      (catch 'ch09-answer
+	(bc-or query +no-bindings+ #'(lambda (b) (throw 'ch09-answer b))))
+      (reverse log))))
+
 (deftest exercises-ch09
   "Test the exercises of chapter 9"
 
@@ -350,6 +381,14 @@
    (equal (remove-duplicates *) '(West)))
   ((ask-patterns (ch09-fol-definite-kb *ch09-crime*) "Criminal(x)" "x")
    '(West))
+  "As in the community answer: the nonempty goal lists of the calls, in"
+  "order"
+  ((ch09-traced-bc (mapcar #'logic *ch09-crime*) (logic "Criminal(x)"))
+   (let ((x (second (logic "Criminal(x)"))))
+     (equal * `(((American ,x) (Weapon _) (Sells ,x _ _) (Hostile _))
+		((Weapon _) (Sells West _ _) (Hostile _)) ((Missile _))
+		((Sells West M1 _) (Hostile _)) ((Missile M1) (Owns Nono M1)) ((Owns Nono M1))
+		((Hostile Nono)) ((Enemy Nono America))))))
 
   ;; 9-Inference-In-First-Order-Logic/ex_18
   "ch09-ex18: the member predicate on Cons/Nil lists"
