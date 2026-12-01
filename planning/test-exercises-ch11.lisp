@@ -156,6 +156,26 @@
 		    problem b (cdr (assoc b (second plan) :test #'equal))
 		    (cons action used))))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch11-swap-without-temp ()
+  "The swap of exercise 11.7 with only the two variables."
+  (make-planning-problem
+   :initial '((Value A VA) (Value B VB) (Var A) (Var B))
+   :goal '((Value A VB) (Value B VA))
+   :schemas (planning-problem-schemas (ch11-swap-problem))))
+
+(defun ch11-flip-possible (belief)
+  "The pairs (L1 M1) consistent with BELIEF at time 0 and the action Flip
+  (when L: ~L, when ~L: L), whose successor-state axioms are below."
+  (let ((kb `(and (<=> L1 (not L0)) (<=> M1 M0) ,belief)))
+    (loop for l in '(t nil)
+	  nconc (loop for m in '(t nil)
+		      unless (eq (validity `(=> ,kb (not (and ,(if l 'L1 '(not L1))
+							      ,(if m 'M1 '(not M1))))))
+				 'valid)
+		      collect (list l m)))))
+
 (deftest exercises-ch11
   "Test the exercises of chapter 11"
 
@@ -180,6 +200,17 @@
    (and (> * 0)
 	(< * (length (angelic-reach ch11-sfo *go-to-sfo-descriptions* ch11-s0
 				    '((Go Home SFO)) t)))))
+  "From At(Home) & Have(Cash), as in the community answer: 4 optimistic and"
+  "2 pessimistic states after the HLA, and the pessimistic set contains a"
+  "goal state"
+  ((let* ((p (make-planning-problem :initial '((At Home) (Have Cash))
+				    :goal '((At SFO)) :schemas nil))
+	  (s (planning-canonical (planning-problem-initial p)))
+	  (opt (angelic-reach p *go-to-sfo-descriptions* s '((Go Home SFO)) t))
+	  (pes (angelic-reach p *go-to-sfo-descriptions* s '((Go Home SFO)) nil)))
+     (list (length opt) (length pes)
+	   (not (null (some #'(lambda (state) (planning-goal-test p state)) pes)))))
+   '(4 2 t))
 
   ;; 11-Planning-And-Acting-In-The-Real-World/ex_7
   "ch11-ex07: a planner swaps two values with three assignments"
@@ -188,6 +219,13 @@
   ((length ch11-swap-plan) 3)
   ((planning-plan-works-p ch11-swap ch11-swap-plan) t)
   ((some #'(lambda (a) (member 'Temp a)) ch11-swap-plan) *)
+  "As in the community answer: no plan with only the two variables, and"
+  "T = X; X = Y; Y = T works"
+  ((forward-planning (ch11-swap-without-temp) 'no-duplicates-breadth-first-search)
+   :fail)
+  ((planning-plan-works-p ch11-swap '((Assign Temp A V0 VA) (Assign A B VA VB)
+				      (Assign B Temp VB VA)))
+   t)
 
   ;; 11-Planning-And-Acting-In-The-Real-World/ex_3
   "ch11-ex03: the summary of a refinement acts as the refinement itself"
@@ -199,6 +237,12 @@
 	  (ch11-subsets (remove-duplicates
 			 (apply #'append (apply #'append *ch11-steps*)))))
    t)
+  "As in the community answer: Pre collects the preconditions no earlier"
+  "step supplies, Eff the net effect"
+  ((mapcar #'(lambda (part expected) (ch11-same-state-p part expected))
+	   ch11-hla '((AtHome HaveCar HaveCash) (AtSFO HaveTicket)
+		      (AtHome AtParking HaveCash)))
+   '(t t t))
 
   ;; 11-Planning-And-Acting-In-The-Real-World/ex_10
   "ch11-ex10: one Move with conditional effects needs plans as long as"
@@ -210,6 +254,10 @@
   ((ch11-conditional-plan-length
     (planning-problem-initial (ch11-ab-problem)) '((On B A)) '(A B))
    (= * (ch11-two-schema-plan-length (ch11-ab-problem))))
+  "As in the community answer: 3 and 2 steps"
+  ((list (ch11-two-schema-plan-length (make-blocks-world-problem))
+	 (ch11-two-schema-plan-length (ch11-ab-problem)))
+   '(3 2))
 
   ;; 11-Planning-And-Acting-In-The-Real-World/ex_14
   "ch11-ex14: Drink then Medicate cures in both worlds, the other order"
@@ -220,6 +268,13 @@
   ((ch11-cured-p (mapcar #'(lambda (w) (ch11-drink (ch11-medicate w)))
 			 *ch11-patient*))
    nil)
+  "As in the community answer: Drink gives the two worlds (~Dehydrated,"
+  "~Disease) and (~Dehydrated, Disease), and neither action alone cures"
+  ((ch11-belief (mapcar #'ch11-drink *ch11-patient*))
+   (equal * (ch11-belief '((nil nil nil) (nil t nil)))))
+  ((list (ch11-cured-p (mapcar #'ch11-drink *ch11-patient*))
+	 (ch11-cured-p (mapcar #'ch11-medicate *ch11-patient*)))
+   '(nil nil))
 
   ;; 11-Planning-And-Acting-In-The-Real-World/ex_15
   "ch11-ex15: with Test, AND-OR search finds a conditional plan that"
@@ -233,4 +288,15 @@
    (and (= (length *) 2)
 	(member 'Medicate (first *))
 	(not (member 'Medicate (second *)))))
+  "As in the community answer: Test, then Medicate or Drink"
+  ((ch11-branch-actions ch11-med *ch11-patient* ch11-med-plan nil)
+   '((Test Medicate) (Test Drink)))
+
+  ;; 11-Planning-And-Acting-In-The-Real-World/ex_9
+  "ch11-ex9: as in the community answer, Flip (when L: ~L, when ~L: L) maps"
+  "a 1-CNF belief state to a 1-CNF one, with L negated if it is known and"
+  "the belief state unchanged if it is not"
+  ((mapcar #'ch11-flip-possible '((and L0 M0) (and (not L0) M0) M0 (not M0)))
+   '(((nil t)) ((t t)) ((t t) (nil t)) ((t nil) (nil nil))))
   )
+
