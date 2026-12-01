@@ -403,6 +403,56 @@
 		     :bspec '((at edge wall) (at (3 2) pit) (at (4 2) wumpus)
 			      (at (4 2) gold))))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch07-resolvent (ci cj)
+  "The single resolvent of the clauses CI and CJ, as a canonical clause."
+  (let ((resolvents (pl-resolve ci cj)))
+    (assert (= (length resolvents) 1))
+    (pl-canonical-clause (first resolvents))))
+
+(defun ch07-clause-set (clauses)
+  "CLAUSES as a list of canonical clauses, for comparison as sets."
+  (mapcar #'pl-canonical-clause clauses))
+
+(defun ch07-models-true (sentence symbols)
+  "The models of SENTENCE over SYMBOLS, each as the list of its true symbols."
+  (loop for i in (all-truth-interpretations symbols)
+	when (eval-truth (logic sentence) i)
+	collect (loop for (s . v) in i when (eq v 'true) collect s)))
+
+(defun ch07-cnf-from-false-worlds (sentence symbols)
+  "One clause for each interpretation of SYMBOLS where SENTENCE is false,
+  true everywhere but there."
+  (loop for i in (all-truth-interpretations symbols)
+	unless (eval-truth (logic sentence) i)
+	collect (disjunction (loop for (s . v) in i
+				   collect (if (eq v 'true) `(not ,s) s)))))
+
+(defun ch07-two-input-tables ()
+  "The 16 truth tables of two inputs, each the list of its 4 outputs, and
+  how many of them do not depend on both inputs."
+  (let* ((rows '((t t) (t nil) (nil t) (nil nil)))
+	 (tables (loop for bits below 16
+		       collect (loop for i below 4 collect (logbitp i bits)))))
+    (flet ((depends-on (table k)
+	     (loop for row in rows
+		   for out in table
+		   thereis (let ((flipped (copy-list row)))
+			     (setf (nth k flipped) (not (nth k flipped)))
+			     (not (eq out (nth (position flipped rows :test #'equal)
+					       table)))))))
+      (values tables
+	      (count-if-not #'(lambda (tb) (and (depends-on tb 0) (depends-on tb 1)))
+			    tables)))))
+
+(defun ch07-prefixes (models)
+  "The distinct prefixes, of every length, of the MODELS (lists of values)."
+  (remove-duplicates (loop for m in models
+			   append (loop for k from 0 to (length m)
+					collect (subseq m 0 k)))
+		     :test #'equal))
+
 (deftest exercises-ch07
   "Test the exercises of chapter 7"
 
@@ -419,6 +469,16 @@
   ((ch07-entails-enum *ch07-wumpus-kb* '(not P22)
 		      '(P13 P22 P31 W13 W22 W31))
    t)
+  "As in the community answer: of the 32 worlds, alpha_2 holds in 16,"
+  "alpha_3 in 8, the KB in one (a pit in [3,1] only, the wumpus in [1,3])"
+  ((setq ch07-worlds '(and (or (not W13) (not W22)) (or (not W13) (not W31))
+		       (or (not W22) (not W31)))))
+  ((ch07-count-models `(and ,ch07-worlds (not P22)) '(P13 P22 P31 W13 W22 W31))
+   16)
+  ((ch07-count-models `(and ,ch07-worlds W13) '(P13 P22 P31 W13 W22 W31)) 8)
+  ((ch07-models-true `(and ,ch07-worlds ,*ch07-wumpus-kb*)
+		     '(P13 P22 P31 W13 W22 W31))
+   '((P31 W13)))
 
   ;; 7-Logical-Agents/ex_2
   "ch07-ex02: truth tables and resolution agree on the unicorn"
@@ -520,6 +580,15 @@
 	    ((and A (or B C)) (or (and A B) (and A C)))
 	    ((or A (and B C)) (and (or A B) (or A C)))))
    t)
+  "As in the community answer: the truth table of the distributivity of ^"
+  "over |, rows from TTT to FFF"
+  ((loop for (a b c) in '((true true true) (true true false) (true false true)
+			  (true false false) (false true true) (false true false)
+			  (false false true) (false false false))
+	 collect (list (eval-truth '(and A (or B C)) `((A . ,a) (B . ,b) (C . ,c)))
+		       (eval-truth '(or (and A B) (and A C))
+				   `((A . ,a) (B . ,b) (C . ,c)))))
+   '((t t) (t t) (t t) (nil nil) (nil nil) (nil nil) (nil nil) (nil nil)))
 
   ;; 7-Logical-Agents/ex_12
   "ch07-ex12: VALIDITY and DPLL classify each sentence consistently"
@@ -542,12 +611,42 @@
 	    (or Big Dumb (=> Big Dumb))
 	    (or (and Big Dumb) (not Dumb))))
    t)
+  "As in the community answer: the rows in which each sentence is true, and"
+  "the rows of its truth table"
+  ((mapcar #'(lambda (entry)
+	       (list (ch07-count-models (first entry) (second entry))
+		     (expt 2 (length (second entry)))))
+	   '(((=> Smoke Smoke) (Smoke)) ((=> Smoke Fire) (Smoke Fire))
+	     ((=> (=> Smoke Fire) (=> (not Smoke) (not Fire))) (Smoke Fire))
+	     ((or Smoke Fire (not Fire)) (Smoke Fire))
+	     ((<=> (=> (and Smoke Heat) Fire) (or (=> Smoke Fire) (=> Heat Fire)))
+	      (Smoke Heat Fire))
+	     ((or Big Dumb (=> Big Dumb)) (Big Dumb))
+	     ((or (and Big Dumb) (not Dumb)) (Big Dumb))))
+   '((2 2) (3 4) (3 4) (4 4) (8 8) (4 4) (3 4)))
 
   ;; 7-Logical-Agents/ex_15
   "ch07-ex15: resolution derives ~A and ~B from the clausal-form sentences"
   ((pl-resolution (conjunction *ch07-s1-s6-25*) '(not A)) t)
   ((pl-resolution (conjunction *ch07-s1-s6-25*) '(not B)) t)
   ((ch07-entails-tt (conjunction *ch07-s1-s6-25*) '(and (not A) (not B))) t)
+  "As in the community answer: the clauses, and the resolution steps"
+  ((ch07-clause-set (pl-sentence->clauses (conjunction *ch07-s1-s6-25*)))
+   (ch07-same-set-p * (ch07-clause-set
+		       '(((not A) B E) ((not B) A) ((not E) A) ((not E) D)
+			 ((not C) (not F) (not B)) ((not E) B) ((not B) F)
+			 ((not B) C)))))
+  ((mapcar #'(lambda (pair) (ch07-resolvent (first pair) (second pair)))
+	   '((((not B) F) ((not C) (not F) (not B)))
+	     (((not B) (not C)) ((not B) C))
+	     (((not B)) ((not E) B))
+	     (((not A) B E) ((not B)))
+	     (((not A) E) ((not E)))
+	     ((A B) ((not A)))
+	     ((B) ((not B)))))
+   (equal * (mapcar #'pl-canonical-clause
+		    '(((not B) (not C)) ((not B)) ((not E)) ((not A) E)
+		      ((not A)) (B) ()))))
 
   ;; 7-Logical-Agents/ex_16
   "ch07-ex16: a clause is equivalent to its implicative form"
@@ -578,6 +677,9 @@
   ;; 7-Logical-Agents/ex_18
   "ch07-ex18: the chain for n=5 has n+1 models, also found by backtracking"
   ((length (ch07-chain-models-enum 5)) 6)
+  "(n + 1)(n + 2) / 2 consistent nodes in the search tree, as in the"
+  "community answer"
+  ((length (ch07-prefixes (ch07-chain-models-enum 5))) 21)
   ((ch07-same-set-p (ch07-chain-models-enum 5)
 		    (ch07-all-solutions (pl-sentence->clauses (ch07-chain 5))
 					(ch07-symbols "X" 5)))
@@ -586,6 +688,9 @@
   ;; 7-Logical-Agents/ex_19
   "ch07-ex19: the chain for n=4 has n+1 models, also found by backtracking"
   ((length (ch07-chain-models-enum 4)) 5)
+  "(n + 1)(n + 2) / 2 consistent nodes in the search tree, as in the"
+  "community answer"
+  ((length (ch07-prefixes (ch07-chain-models-enum 4))) 15)
   ((ch07-same-set-p (ch07-chain-models-enum 4)
 		    (ch07-all-solutions (pl-sentence->clauses (ch07-chain 4))
 					(ch07-symbols "X" 4)))
@@ -609,6 +714,13 @@
 	      (dpll-satisfiable (conjunction (mapcar #'disjunction s))))
 	  (ch07-subsets ch07-eight 7))
    t)
+  "As in the community answer: each 7 of the 8 clauses leave exactly one"
+  "model"
+  ((every #'(lambda (s)
+	      (= 1 (ch07-count-models (conjunction (mapcar #'disjunction s))
+				      '(A B C))))
+	  (ch07-subsets ch07-eight 7))
+   t)
   ((loop repeat 200 always (dpll-satisfiable (ch07-random-kcnf 3 5 5))) t)
 
   ;; 7-Logical-Agents/ex_21
@@ -617,6 +729,11 @@
 		     (or (not D) G))))
   ((pl-resolution ch07-2cnf 'G) t)
   ((ch07-entails-tt ch07-2cnf 'G) t)
+  "As in the community answer: the resolution chain"
+  ((mapcar #'(lambda (pair) (ch07-resolvent (first pair) (second pair)))
+	   '(((A B) ((not A) C)) ((B C) ((not B) D)) ((C D) ((not C) G))
+	     ((D G) ((not D) G)) ((G) ((not G)))))
+   (equal * (mapcar #'pl-canonical-clause '((B C) (C D) (D G) (G) ()))))
 
   ;; 7-Logical-Agents/ex_23
   "ch07-ex23: enumeration, CNF and resolution agree on the party sentence"
@@ -639,14 +756,47 @@
   ((pl-satisfies-p ch07-dnf-model ch07-cycle) t)
   ((not (null (dpll-satisfiable ch07-cycle))) t)
   ((ch07-dnf-satisfy (ch07-dnf-terms '(and A (not A)))) nil)
+  "As in the community answer: 8 terms, 4 of them consistent, and 3"
+  "models, all with A false; the answer returns the model A false, B and"
+  "C true of its first consistent term, which here is not the first"
+  ((length (ch07-dnf-terms ch07-cycle)) 8)
+  ((count-if #'(lambda (term) (ch07-dnf-satisfy (list term)))
+	     (ch07-dnf-terms ch07-cycle))
+   4)
+  ((some #'(lambda (term)
+	     (ch07-same-set-p (ch07-dnf-satisfy (list term))
+			      '((A . nil) (B . t) (C . t))))
+	 (ch07-dnf-terms ch07-cycle))
+   *)
+  ((ch07-models-true ch07-cycle '(A B C))
+   (and (= (length *) 3) (notany #'(lambda (m) (member 'A m)) *)))
 
   ;; 7-Logical-Agents/ex_25
   "ch07-ex25: ->CNF of S1-S6 is equivalent, and DPLL's model satisfies them"
   ((ch07-cnf-and-dpll-agree *ch07-s1-s6-25*) *)
+  "As in the community answer: 8 clauses, every model has A, B, E false,"
+  "and DPLL finds A = B = E = false, D = true"
+  ((length (pl-sentence->clauses (conjunction *ch07-s1-s6-25*))) 8)
+  ((ch07-entails-tt (conjunction *ch07-s1-s6-25*) '(and (not A) (not B) (not E)))
+   t)
+  ((let ((m (dpll-satisfiable (conjunction *ch07-s1-s6-25*))))
+     (list (cdr (assoc 'A m)) (cdr (assoc 'B m)) (cdr (assoc 'E m))
+	   (cdr (assoc 'D m))))
+   '(nil nil nil t))
 
   ;; 7-Logical-Agents/ex_26
   "ch07-ex26: ->CNF of S1-S6 is equivalent, and DPLL's model satisfies them"
   ((ch07-cnf-and-dpll-agree *ch07-s1-s6-26*) *)
+  "The model of the community answer, A, C, E false and D true, satisfies"
+  "S1-S6 whatever B and F"
+  ((every #'(lambda (b)
+	      (every #'(lambda (f)
+			 (eval-truth (conjunction *ch07-s1-s6-26*)
+				     `((A . false) (B . ,b) (C . false) (D . true)
+				       (E . false) (F . ,f))))
+		     '(true false)))
+	  '(true false))
+   t)
 
   ;; 7-Logical-Agents/ex_27
   "ch07-ex27: random 4-CNF is satisfiable at least as often as 3-CNF"
@@ -671,6 +821,12 @@
 			  ,(ch07-exactly 0 '(X3)))))
   ((dpll-satisfiable `(and ,ch07-mines X3)) nil)
   ((dpll-satisfiable `(and ,ch07-mines (not X2))) nil)
+  "C(n, k+1) + C(n, k-1) clauses: 4 for a corner showing 2, at most 112"
+  "for 8 neighbours, as in the community answer"
+  ((length (conjuncts (ch07-exactly 2 '(X0 X1 X2)))) 4)
+  ((loop for k from 0 to 8
+	 collect (length (conjuncts (ch07-exactly k (ch07-symbols "Y" 8)))))
+   (and (= (reduce #'max *) 112) (= (nth 4 *) 112)))
 
   ;; 7-Logical-Agents/ex_30
   "ch07-ex30: forward chaining proves Q, and KB ^ ~Q is unsatisfiable"
@@ -685,6 +841,21 @@
 			   (<=> A0 (not B0)))))
   ((pl-resolution `(and ,ch07-axioms (not S0) A0) '(not S1)) t)
   ((ch07-entails-tt `(and ,ch07-axioms (not S0) A0) '(not S1)) t)
+  "As in the community answer: the five clauses of the axiom (and a valid"
+  "one, which ->CNF may drop), and the refutation"
+  ((ch07-clause-set (pl-sentence->clauses
+		     '(<=> S1 (or (and S0 A0) (and (not S0) B0)))))
+   (let ((five (ch07-clause-set '(((not S0) (not A0) S1) (S0 (not B0) S1)
+				  ((not S1) S0 B0) ((not S1) (not S0) A0)
+				  ((not S1) A0 B0)))))
+     (and (subsetp five * :test #'equal)
+	  (every #'(lambda (c) (or (member c five :test #'equal)
+				   (pl-tautology-p c)))
+		 *))))
+  ((mapcar #'(lambda (pair) (ch07-resolvent (first pair) (second pair)))
+	   '(((S1) ((not S1) S0 B0)) ((S0 B0) ((not S0)))
+	     ((B0) ((not A0) (not B0))) (((not A0)) (A0))))
+   (equal * (mapcar #'pl-canonical-clause '((S0 B0) (B0) ((not A0)) ()))))
 
   ;; 7-Logical-Agents/ex_35
   "ch07-ex35: a 1-CNF belief state is sound but loses disjunctions, which"
@@ -711,4 +882,109 @@
   "percepts prove; with them it never does."
   ((ch07-trap-world nil) (and (> (first *) 0) (second *)))
   ((ch07-trap-world t) (and (zerop (first *)) (second *) (third *)))
+
+  ;; 7-Logical-Agents/ex_10
+  "ch07-ex10: as in the community answer, 16 truth tables of two inputs, 6"
+  "of which do not depend on both, so 10 binary connectives; and the"
+  "identities of <=, A ^ ~B and exclusive or"
+  ((multiple-value-list (ch07-two-input-tables))
+   (and (= (length (first *)) 16) (= (second *) 6)
+	(= (- (length (first *)) (second *)) 10)))
+  ((mapcar #'validity '((<=> (or A (not B)) (=> B A))
+			(<=> (and A (not B)) (not (=> A B)))
+			(<=> (or (and A (not B)) (and (not A) B)) (not (<=> A B)))))
+   '(valid valid valid))
+
+  ;; 7-Logical-Agents/ex_14
+  "ch07-ex14: the CNF with one clause for each world where the sentence is"
+  "false is equivalent to it, as in the community answer; it has all 2^n"
+  "clauses for an unsatisfiable sentence and none for a valid one"
+  ((every #'(lambda (s)
+	      (let ((clauses (ch07-cnf-from-false-worlds s '(A B C))))
+		(and (= (length clauses) (- 8 (ch07-count-models s '(A B C))))
+		     (eq (validity `(<=> ,(conjunction clauses) ,s)) 'valid))))
+	  '((or (<=> A B) C) (=> A (and B (not C)))
+	    (not (<=> (not (<=> A B)) C)) (or (and A B) (and C (not A)))))
+   t)
+  ((length (ch07-cnf-from-false-worlds '(and A (not A)) '(A))) 2)
+  ((ch07-cnf-from-false-worlds '(or A (not A)) '(A)) nil)
+
+  ;; 7-Logical-Agents/ex_22
+  "ch07-ex22: two complementary pairs: every resolvent is a tautology, as"
+  "in the community answer; a clause resolved with itself gives back the"
+  "clause itself, as in the community answer"
+  ((pl-resolve '(P Q R) '((not P) (not Q) S))
+   (and (= (length *) 2) (every #'pl-tautology-p *)))
+  ((length (pl-resolve '(P R) '((not P) S))) 1)
+  ((every #'(lambda (c)
+	      (every #'(lambda (r)
+			 (and (ch07-same-set-p r c) (pl-tautology-p r)))
+		     (pl-resolve c c)))
+	  '((P (not P)) (P (not P) Q) (P (not P) (not Q))))
+   t)
+  ((pl-resolve '((not P) (not Q)) '((not P) (not Q))) nil)
+
+  ;; 7-Logical-Agents/ex_31
+  "ch07-ex31: as in the community answer, Locked1 <=> Lock0 | (Locked0 ^"
+  "~Unlock0)"
+  ((setf ch07-lock '(<=> Locked1 (or Lock0 (and Locked0 (not Unlock0))))))
+  ((list (ch07-entails-tt `(and ,ch07-lock Lock0 (not Unlock0)) 'Locked1)
+	 (ch07-entails-tt `(and ,ch07-lock Unlock0 (not Lock0)) '(not Locked1))
+	 (ch07-entails-tt `(and ,ch07-lock Locked0 (not Lock0) (not Unlock0))
+			  'Locked1)
+	 (ch07-entails-tt `(and ,ch07-lock (not Locked0) (not Lock0)
+				(not Unlock0))
+			  '(not Locked1)))
+   '(t t t t))
+
+  ;; 7-Logical-Agents/ex_32
+  "ch07-ex32: as in the community answer, after a breeze in [1,1] P(pit in"
+  "[2,1]) = 0.2 / (1 - 0.8^2) = 5/9, and moving there is worth at most"
+  "4/9 * 1000 - 5/9 * 1000, against -1 for climbing out"
+  ((let ((joint 0) (breeze 0))
+     (dolist (p12 '(t nil))
+       (dolist (p21 '(t nil))
+	 (let ((w (* (if p12 1/5 4/5) (if p21 1/5 4/5))))
+	   (when (or p12 p21)
+	     (incf breeze w)
+	     (when p21 (incf joint w))))))
+     (/ joint breeze))
+   (and (= * 5/9) (< (- (* (- 1 *) 1000) (* * 1000)) -1)))
+
+  ;; 7-Logical-Agents/ex_34
+  "ch07-ex34: as in the community answer, the orientation axioms keep"
+  "exactly one orientation true"
+  ((setf ch07-dirs '(East North West South)
+	 ch07-facing
+	 (conjunction
+	  (append
+	   (loop for d in ch07-dirs
+		 for i from 0
+		 for r = (nth (mod (+ i 1) 4) ch07-dirs)
+		 for l = (nth (mod (- i 1) 4) ch07-dirs)
+		 collect (flet ((f (x tm) (intern (format nil "FACING~A~D" x tm))))
+			   `(<=> ,(f d 1)
+				 (or (and ,(f d 0) (not TurnLeft0) (not TurnRight0))
+				     (and ,(f r 0) TurnRight0)
+				     (and ,(f l 0) TurnLeft0)))))
+	   (list '(not (and TurnLeft0 TurnRight0)))))))
+  ((flet ((exactly-one (tm)
+	    (let ((syms (mapcar #'(lambda (d) (intern (format nil "FACING~A~D" d tm)))
+				ch07-dirs)))
+	      `(and (or ,@syms)
+		    ,@(loop for (a . rest) on syms
+			    append (loop for b in rest
+					 collect `(not (and ,a ,b))))))))
+     (list (ch07-entails-tt `(and ,ch07-facing ,(exactly-one 0)) (exactly-one 1))
+	   (ch07-entails-tt `(and ,ch07-facing ,(exactly-one 0) FacingNorth0
+				  TurnLeft0)
+			    'FacingWest1)
+	   (ch07-entails-tt `(and ,ch07-facing ,(exactly-one 0) FacingNorth0
+				  TurnRight0)
+			    'FacingEast1)
+	   (ch07-entails-tt `(and ,ch07-facing ,(exactly-one 0) FacingSouth0
+				  (not TurnLeft0) (not TurnRight0))
+			    'FacingSouth1)))
+   '(t t t t))
   )
+
