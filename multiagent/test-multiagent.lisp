@@ -92,4 +92,32 @@
          (condorcet-winner '((b a c))))
    '(b b b))
   ((multiple-value-list (alternating-offers-bargaining 1/2 0)) '(1 0))
+  "Edge cases: a joint plan from a goal is empty, and too short a horizon"
+  "has none; no dominant strategy, nothing to eliminate, a saddle point."
+  ((let ((p (make-doubles-tennis-problem)))
+     (setf (multiactor-problem-initial-state p)
+	   '((at a left-net) (at b right-net) (returned ball)
+	     (partner a b) (partner b a)))
+     (find-joint-plan p 2))
+   nil)
+  ((find-joint-plan tennis 1) :fail)
+  ((dominant-strategy '((3 0) (0 3))) nil)
+  ((iterated-dominance '((3 0) (0 3)) '((0 3) (3 0))) '((0 1) (0 1)))
+  ((iterated-dominance '((1 1) (1 1)) '((1 1) (1 1))) '((0 1) (0 1)))
+  ((multiple-value-list (solve-zero-sum-game '((3 1) (4 2)))) '(2 (0 1) (0 1)))
+  "A game worth nothing gives nothing to anyone; the majority game of three"
+  "players has an empty core, so even the equal split is not in it."
+  ((shapley-value '(a b) #'(lambda (c) (declare (ignore c)) 0)) '((a . 0) (b . 0)))
+  ((let ((v #'(lambda (c) (if (>= (length c) 2) 1 0))))
+     (list (in-core? '(a b c) v '((a . 1/3) (b . 1/3) (c . 1/3)))
+	   (in-core? '(a b c) v '((a . 1/2) (b . 1/2) (c . 0)))))
+   '(nil nil))
+  "No bids sell nothing; no ballots elect nobody; a tie between two"
+  "candidates goes to the first one, and has no Condorcet winner."
+  ((multiple-value-list (vickrey-auction nil)) '(nil nil))
+  ((list (plurality-winner nil) (borda-winner nil) (condorcet-winner nil))
+   '(nil nil nil))
+  ((list (plurality-winner '((a b) (b a))) (borda-winner '((a b) (b a)))
+	 (condorcet-winner '((a b) (b a))))
+   '(a a nil))
   )
