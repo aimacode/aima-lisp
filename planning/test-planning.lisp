@@ -83,7 +83,8 @@
 		       (make-refinement :hla '(Walk) :steps '()))))
   ((nth-value 1 (hierarchical-search walk walking :max-length 8)) nil)
   ((setf (planning-problem-goal walk) '((At Home))))
-  ((nth-value 1 (hierarchical-search walk walking :max-length 8)) t)
+  ((multiple-value-list (hierarchical-search walk walking :max-length 8))
+   '(nil t))
 
   "Angelic search, with the angelic description of Go(Home, SFO):"
   ((angelic-effect-sets '((A) (possibly-delete (B))))
@@ -113,6 +114,26 @@
    15)
   ((nth-value 1 (minimum-slack-schedule cars)) 130)
   ((nth-value 1 (optimal-schedule cars)) 115)
+  "Job shops with no job, with one action, and with a consumable resource"
+  "that runs out (no schedule exists)."
+  ((let ((p (make-job-shop-problem)))
+     (list (critical-path p) (multiple-value-list (minimum-slack-schedule p))
+	   (multiple-value-list (optimal-schedule p))))
+   '(0 (nil 0) (nil 0)))
+  ((let ((p (make-job-shop-problem
+	     :jobs '((A)) :resources '((R . 1))
+	     :actions (list (make-job-shop-action :name 'A :duration 5
+						  :use '((R . 1)))))))
+     (list (multiple-value-list (critical-path p))
+	   (multiple-value-list (minimum-slack-schedule p))
+	   (multiple-value-list (optimal-schedule p))))
+   '((5 ((A 0 0))) (((A 0 5)) 5) (((A 0 5)) 5)))
+  ((let ((p (make-job-shop-problem
+	     :jobs '((A)) :resources '((Nuts . 5))
+	     :actions (list (make-job-shop-action :name 'A :duration 5
+						  :consume '((Nuts . 10)))))))
+     (list (minimum-slack-schedule p) (optimal-schedule p)))
+   '(:fail :fail))
 
   "Planning problems are PDDL-like structures of action schemas:"
   ((typep hc 'planning-problem) t)
@@ -191,4 +212,54 @@
   ((linearize-plan nil) nil)
   ((angelic-reach sfo *go-to-sfo-descriptions* '((At Home)) nil t)
    '(((At Home))))
+  "The domains of chapter 11 with the initial state as goal need the empty"
+  "plan, and with a goal that no action achieves have none."
+  ((setf solved-domains
+	 (mapcar #'(lambda (p)
+		     (setf (planning-problem-goal p) (planning-problem-initial p))
+		     p)
+		 (list (make-air-cargo-problem) (make-spare-tire-problem)
+		       (make-blocks-world-problem) (make-have-cake-problem)))))
+  ((mapcar #'forward-planning solved-domains) '(nil nil nil nil))
+  ((mapcar #'graphplan solved-domains) '(nil nil nil nil))
+  ((mapcar #'(lambda (p goal)
+	       (setf (planning-problem-goal p) goal)
+	       (graphplan p))
+	   (list (make-air-cargo-problem) (make-spare-tire-problem)
+		 (make-blocks-world-problem) (make-have-cake-problem))
+	   '(((At C1 Nowhere)) ((At Spare Trunk) (At Spare Axle))
+	     ((On A B) (On B A)) ((Have Pie))))
+   '(:fail :fail :fail :fail))
+  ((forward-planning (make-planning-problem :initial '((Have Cake))
+					    :goal '((Have Pie))
+					    :schemas (planning-problem-schemas hc)))
+   :fail)
+  "A planning graph that levels off without the goal: GRAPHPLAN gives up."
+  ((let ((g (graphplan-initial-graph
+	     (make-planning-problem :initial '((Have Cake)) :goal '((Have Pie))
+				    :schemas (planning-problem-schemas hc)))))
+     (loop repeat 10 until (graphplan-leveled-off-p g) do (graphplan-expand g))
+     (list (graphplan-leveled-off-p g) (graphplan-goals-possible-p g '((Have Pie)))))
+   '(t nil))
+  "Hierarchical search with no hierarchy, or from an unknown high-level"
+  "action, fails; from a goal the empty plan is found, as in angelic search,"
+  "which fails on an unreachable goal."
+  ((multiple-value-list (hierarchical-search sfo nil)) '(nil nil))
+  ((multiple-value-list (hierarchical-search sfo *go-to-sfo-hierarchy*
+					     :initial-plan '((Teleport Home SFO))))
+   '(nil nil))
+  ((hla-refinements '(Teleport Home SFO) '((At Home)) *go-to-sfo-hierarchy*) nil)
+  ((let ((home (make-go-to-sfo-problem)))
+     (setf (planning-problem-goal home) (planning-problem-initial home))
+     (list (multiple-value-list (hierarchical-search home *go-to-sfo-hierarchy*
+						     :initial-plan nil))
+	   (multiple-value-list (angelic-search home *go-to-sfo-hierarchy*
+						*go-to-sfo-descriptions* nil))))
+   '((nil t) (nil t)))
+  ((let ((moon (make-go-to-sfo-problem)))
+     (setf (planning-problem-goal moon) '((At Moon)))
+     (multiple-value-list (angelic-search moon *go-to-sfo-hierarchy*
+					  *go-to-sfo-descriptions*
+					  '((Go Home SFO)))))
+   '(nil nil))
   )
