@@ -814,9 +814,10 @@
 		       (successors ch05-puzzle s)))
    *)
   ((loop for s being the hash-keys of ch05-distance using (hash-value d)
-	 when (= d 2)
-	 always (some #'(lambda (pair) (= (gethash (cdr pair) ch05-distance) 3))
-		      (successors ch05-puzzle s)))
+	 always (or (/= d 2)
+		    (some #'(lambda (pair)
+			      (= (gethash (cdr pair) ch05-distance) 3))
+			  (successors ch05-puzzle s))))
    *)
 
   ;; 5-Adversarial-Search/ex_15
