@@ -319,6 +319,199 @@
 	       2))
 	 (= n (length (csp-topological-sort csp (first (csp-variables csp))))))))
 
+;;; Binary CSPs from lists of constraints
+
+(defun ch06-binary-csp (domains constraints)
+  "A binary CSP from DOMAINS, an alist ((var . values) ...), and
+  CONSTRAINTS, a list of (var1 var2 test) where (test val1 val2) says
+  whether the values are compatible; the neighbors follow from CONSTRAINTS."
+  (let ((neighbors (mapcar #'(lambda (d) (list (car d))) domains))
+	(tests (make-hash-table :test #'equal)))
+    (dolist (c constraints)
+      (destructuring-bind (a b test) c
+	(push b (cdr (assoc a neighbors :test #'equal)))
+	(push a (cdr (assoc b neighbors :test #'equal)))
+	(setf (gethash (cons a b) tests) test
+	      (gethash (cons b a) tests)
+	      #'(lambda (y x) (funcall test x y)))))
+    (make-csp :variables (mapcar #'car domains) :domains domains
+	      :neighbors neighbors
+	      :constraint-fn #'(lambda (var1 val1 var2 val2)
+				 (funcall (gethash (cons var1 var2) tests)
+					  val1 val2)))))
+
+(defun ch06-solve (csp)
+  "Backtracking search with MRV and forward checking."
+  (backtracking-search csp :select-unassigned-variable #'mrv
+		       :inference #'forward-checking))
+
+;;; Floor planning, class scheduling and Hamiltonian tours
+
+(defun ch06-disjoint-test (w1 h1 w2 h2)
+  "Do rooms W1 x H1 and W2 x H2 with lower-left corners C1 and C2 not
+  overlap?"
+  #'(lambda (c1 c2)
+      (destructuring-bind (x1 y1) c1
+	(destructuring-bind (x2 y2) c2
+	  (or (<= (+ x1 w1) x2) (<= (+ x2 w2) x1)
+	      (<= (+ y1 h1) y2) (<= (+ y2 h2) y1))))))
+
+(defun ch06-floor-plan-csp (width height rooms)
+  "Place ROOMS, a list of (w h), by their lower-left corners on a WIDTH x
+  HEIGHT plot so that no two overlap; room i is variable i."
+  (ch06-binary-csp
+   (loop for (w h) in rooms
+	 for i from 0
+	 collect (cons i (loop for x from 0 to (- width w)
+			       nconc (loop for y from 0 to (- height h)
+					   collect (list x y)))))
+   (loop for (w1 h1) in rooms
+	 for i from 0
+	 nconc (loop for (w2 h2) in (nthcdr (+ i 1) rooms)
+		     for j from (+ i 1)
+		     collect (list i j (ch06-disjoint-test w1 h1 w2 h2))))))
+
+(defun ch06-class-test (same-teacher?)
+  "Two classes take different (time room) slots, and different times when
+  they have the same teacher."
+  #'(lambda (a b)
+      (and (not (equal a b))
+	   (or (not same-teacher?) (not (equal (first a) (first b)))))))
+
+(defun ch06-schedule-csp (teachers times rooms)
+  "Class i, taught by the i-th of TEACHERS, gets a (time room) slot."
+  (let ((slots (loop for time in times
+		     nconc (loop for room in rooms collect (list time room)))))
+    (ch06-binary-csp
+     (loop for i from 0 below (length teachers) collect (cons i slots))
+     (loop for p in teachers
+	   for i from 0
+	   nconc (loop for q in (nthcdr (+ i 1) teachers)
+		       for j from (+ i 1)
+		       collect (list i j (ch06-class-test (eq p q))))))))
+
+(defun ch06-tour-test (neighbors consecutive?)
+  "Two positions of the tour hold different cities, adjacent in NEIGHBORS
+  when the positions are CONSECUTIVE?."
+  #'(lambda (a b)
+      (and (not (eq a b))
+	   (or (not consecutive?)
+	       (member b (cdr (assoc a neighbors)))))))
+
+(defun ch06-tour-csp (graph)
+  "A Hamiltonian tour of GRAPH (in the format of PARSE-NEIGHBORS): position
+  i of the tour, variable i, holds a city, the first one fixed."
+  (let* ((neighbors (parse-neighbors graph))
+	 (cities (mapcar #'car neighbors))
+	 (n (length cities)))
+    (ch06-binary-csp
+     (loop for i below n
+	   collect (cons i (if (= i 0) (list (first cities)) cities)))
+     (loop for i below n
+	   nconc (loop for j from (+ i 1) below n
+		       collect (list i j (ch06-tour-test
+					  neighbors
+					  (or (= j (+ i 1))
+					      (and (= i 0) (= j (- n 1)))))))))))
+
+;;; Conflict-directed backjumping
+
+(defun ch06-backjumping (csp order)
+  "Conflict-directed backjumping with the variables in ORDER and the values
+  in domain order: return the solution as an alist, or nil, and the number
+  of assignments made."
+  (let ((assignment nil) (nodes 0))
+    (labels
+	((culprit (var val i)
+	   ;; the earliest variable before VAR in ORDER that rules out VAL
+	   (find-if #'(lambda (u)
+			(and (member u (csp-var-neighbors csp var)
+				     :test #'equal)
+			     (not (csp-check csp var val u
+					     (cdr (assoc u assignment
+							 :test #'equal))))))
+		    (subseq order 0 i)))
+	 (solve (i)
+	   ;; the solution, or nil and the conflict set
+	   (if (= i (length order))
+	       (values (reverse assignment) nil)
+	     (let ((var (nth i order)) (conflicts nil))
+	       (dolist (val (csp-domain csp var) (values nil conflicts))
+		 (let ((u (culprit var val i)))
+		   (if u
+		       (pushnew u conflicts :test #'equal)
+		     (progn
+		       (push (cons var val) assignment)
+		       (incf nodes)
+		       (multiple-value-bind (solution sub) (solve (+ i 1))
+			 (pop assignment)
+			 (when solution
+			   (return (values solution nil)))
+			 (unless (member var sub :test #'equal)
+			   ;; VAR is not to blame: jump back over it
+			   (return (values nil sub)))
+			 (dolist (w sub)
+			   (unless (equal w var)
+			     (pushnew w conflicts :test #'equal))))))))))))
+      (values (solve 0) nodes))))
+
+(defun ch06-order-selector (order)
+  "A variable selector that takes the variables in ORDER."
+  #'(lambda (assignment csp)
+      (declare (ignore csp))
+      (find-if-not #'(lambda (var) (csp-assigned? var assignment)) order)))
+
+;;; Cycle cutsets
+
+(defun ch06-forest? (neighbors removed)
+  "Is the graph NEIGHBORS, an alist, acyclic without the vertices REMOVED?"
+  (let ((parent (make-hash-table :test #'equal)))
+    (labels ((root (x)
+	       (let ((p (gethash x parent x)))
+		 (if (equal p x)
+		     x
+		   (setf (gethash x parent) (root p))))))
+      (loop for (a . bs) in neighbors
+	    always (loop for b in bs
+			 always (or (not (string< (symbol-name a)
+						  (symbol-name b)))
+				    (member a removed) (member b removed)
+				    (let ((ra (root a)) (rb (root b)))
+				      (and (not (equal ra rb))
+					   (setf (gethash ra parent) rb)))))))))
+
+(defun ch06-subsets (xs k)
+  "The subsets of XS with K elements, in the order of XS."
+  (cond ((= k 0) (list nil))
+	((< (length xs) k) nil)
+	(t (append (mapcar #'(lambda (s) (cons (first xs) s))
+			   (ch06-subsets (rest xs) (- k 1)))
+		   (ch06-subsets (rest xs) k)))))
+
+(defun ch06-cycle-cutset (neighbors)
+  "A smallest cycle cutset, trying the subsets of 0, 1, 2, ... vertices."
+  (let ((vars (mapcar #'car neighbors)))
+    (loop for k from 0 to (length vars)
+	  do (dolist (s (ch06-subsets vars k))
+	       (when (ch06-forest? neighbors s)
+		 (return-from ch06-cycle-cutset s))))))
+
+(defun ch06-min-cutset-size (neighbors)
+  "The size of a smallest cycle cutset, by trying every subset."
+  (let ((vars (mapcar #'car neighbors)))
+    (loop for mask below (expt 2 (length vars))
+	  for s = (loop for v in vars
+			for i from 0
+			when (logbitp i mask) collect v)
+	  when (ch06-forest? neighbors s)
+	    minimize (length s))))
+
+(defun ch06-cutset-minimal? (graph)
+  (let* ((neighbors (parse-neighbors graph))
+	 (cutset (ch06-cycle-cutset neighbors)))
+    (and (ch06-forest? neighbors cutset)
+	 (= (length cutset) (ch06-min-cutset-size neighbors)))))
+
 (deftest exercises-ch06
   "Test the exercises of chapter 6"
 
@@ -364,6 +557,22 @@
 	       *)
 	(nary-csp-consistent? ch06-ncsp *)))
 
+  ;; 6-Constraint-Satisfaction-Problems/ex_4
+  "ch06-ex04: floor planning, class scheduling and Hamiltonian tours as"
+  "CSPs: the solutions satisfy every constraint, infeasible instances fail."
+  ((setq ch06-csp (ch06-floor-plan-csp 4 3 '((2 2) (2 2) (4 1)))))
+  ((ch06-solve ch06-csp) (csp-solution? ch06-csp *))
+  ((ch06-solve (ch06-floor-plan-csp 3 3 '((2 2) (2 2)))) nil)
+  ((setq ch06-csp (ch06-schedule-csp '(P1 P1 P2 P2 P3) '(9 10) '(r1 r2 r3))))
+  ((ch06-solve ch06-csp) (csp-solution? ch06-csp *))
+  ((backtracking-search (ch06-schedule-csp '(P1 P1 P1) '(9 10) '(r1 r2)))
+   nil)
+  ((setq ch06-csp (ch06-tour-csp "A: B E; B: C D; C: D; D: E")))
+  ((backtracking-search ch06-csp :inference #'forward-checking)
+   (csp-solution? ch06-csp *))
+  "D hangs on A alone, so there is no tour:"
+  ((backtracking-search (ch06-tour-csp "A: B C D; B: C")) nil)
+
   ;; 6-Constraint-Satisfaction-Problems/ex_5
   "ch06-ex05: backtracking with forward checking, MRV and LCV solves"
   "TWO + TWO = FOUR with distinct digits and the column sums."
@@ -390,6 +599,24 @@
   ((csp-solution? ch06-csp ch06-solution) *)
   ((remove-if #'(lambda (pair) (null (ch06-zebra-without (car pair) (cdr pair))))
 	      ch06-solution)
+   nil)
+
+  ;; 6-Constraint-Satisfaction-Problems/ex_8
+  "ch06-ex08: conflict-directed backjumping colours the graph with no more"
+  "assignments than chronological backtracking in the same order."
+  ((setq ch06-graph "A1: A2 H; A2: A3 H; A3: A4 H; A4: H; H: T; T: F1 F2"))
+  ((setq ch06-order '(A1 H A4 F1 A2 F2 A3 T)))
+  ((setq ch06-csp (make-map-coloring-csp '(R G B) ch06-graph)))
+  ((setq ch06-cbj (multiple-value-list
+		   (ch06-backjumping ch06-csp ch06-order)))
+   (csp-solution? ch06-csp (first *)))
+  ((setq ch06-bt (make-map-coloring-csp '(R G B) ch06-graph)))
+  ((backtracking-search ch06-bt :select-unassigned-variable
+		       (ch06-order-selector ch06-order))
+   (csp-solution? ch06-bt *))
+  ((<= (second ch06-cbj) (csp-nassigns ch06-bt)) t)
+  "With two colours the odd cycle A1 A2 H cannot be coloured:"
+  ((ch06-backjumping (make-map-coloring-csp '(R G) ch06-graph) ch06-order)
    nil)
 
   ;; 6-Constraint-Satisfaction-Problems/ex_10
@@ -453,6 +680,26 @@
 		       (let ((d (digit-char-p (char *easy-sudoku* cell))))
 			 (or (null d) (= d (cdr (assoc cell *))))))
 		   (iota 81)))))
+
+  ;; 6-Constraint-Satisfaction-Problems/ex_19
+  "ch06-ex19: the cycle cutset found leaves a forest and is as small as"
+  "any found by brute force; fixing SA, the tree solver colours the rest."
+  ((every #'ch06-cutset-minimal?
+	  (list *australia-neighbors* "A: B; B: C; C: D; D: E; E: A"
+		"A: B C D; B: C D; C: D" "A: B C; B: C; C: D E; D: E"
+		"A: B; B: C; D: "))
+   t)
+  ((ch06-cycle-cutset (parse-neighbors *australia-neighbors*)) '(SA))
+  ((setq ch06-csp
+	 (make-csp :variables '(WA NT Q NSW V) :domain '(G B)
+		   :neighbors (loop for (v . ns)
+				    in (parse-neighbors *australia-neighbors*)
+				    unless (eq v 'SA)
+				    collect (cons v (remove 'SA ns)))
+		   :constraint-fn #'different-values-constraint)))
+  ((tree-csp-solver ch06-csp)
+   (csp-solution? (make-australia-csp)
+		  (list* (cons 'SA 'R) (cons 'T 'G) *)))
 
   ;; 6-Constraint-Satisfaction-Problems/ex_20
   "ch06-ex20: dominoes as a CSP over the squares tile a 2x5 board, cannot"

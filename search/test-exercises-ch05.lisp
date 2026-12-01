@@ -208,8 +208,329 @@
 					   (mapcar #'(lambda (x) (+ (* a x) b))
 						   leaves)))))))
 
+;;; Pursuit-evasion on a map
+
+(defstructure (ch05-pursuit-game (:include game)
+				 (:constructor create-ch05-pursuit-game))
+  "Pursuit-evasion on an undirected map with unit costs: the pursuer P
+  moves first, and the game ends when P and the evader E meet, worth minus
+  the number of moves made to P, or after MAX-DEPTH moves, worth
+  -(MAX-DEPTH + 1) to P.  The board is the list (p e depth)."
+  (edges nil)
+  (max-depth 0))
+
+(defun ch05-make-pursuit-game (edges p e max-depth)
+  (create-ch05-pursuit-game
+   :edges edges :max-depth max-depth
+   :best (+ max-depth 2) :worst (- (+ max-depth 2))
+   :initial-state (make-game-state :board (list p e 0) :players '(P E)
+				   :scores '(P 0 E 0))))
+
+(defmethod legal-moves ((game ch05-pursuit-game) state)
+  (let ((here (if (eq (current-player state) 'P)
+		  (first (game-state-board state))
+		(second (game-state-board state)))))
+    (loop for (a b) in (ch05-pursuit-game-edges game)
+	  when (eq a here) collect b
+	  when (eq b here) collect a)))
+
+(defmethod make-move ((game ch05-pursuit-game) state move)
+  (destructuring-bind (p e depth) (game-state-board state)
+    (make-game-state
+     :board (if (eq (current-player state) 'P)
+		(list move e (+ depth 1))
+	      (list p move (+ depth 1)))
+     :players (left-rotate (game-state-players state))
+     :scores (copy-list (game-state-scores state))
+     :previous-move move)))
+
+(defmethod game-over? ((game ch05-pursuit-game) state)
+  (destructuring-bind (p e depth) (game-state-board state)
+    (let ((max-depth (ch05-pursuit-game-max-depth game)))
+      (when (or (eq p e) (>= depth max-depth))
+	(let ((u (if (eq p e) (- depth) (- (+ max-depth 1)))))
+	  (setf (game-state-scores state) (list 'P u 'E (- u))))
+	t))))
+
+(defun ch05-value (game state player)
+  "The exact minimax value of STATE for PLAYER, in a two-player game,
+  searching to the end of the game."
+  (if (game-over? game state)
+      (getf (game-state-scores state) player 0)
+    (let ((values (mapcar #'(lambda (move)
+			      (ch05-value game (make-move game state move)
+					  player))
+			  (legal-moves game state))))
+      (if (eq (current-player state) player)
+	  (reduce #'max values)
+	(reduce #'min values)))))
+
+(defun ch05-no-eval (state)
+  "An evaluation function for searches that always reach the end."
+  (declare (ignore state))
+  (list 0 0))
+
+(defun ch05-decisions-optimal? (game)
+  "Do minimax, alpha-beta and alpha-beta with a cutoff beyond the end of
+  GAME all choose, at the start, a move that keeps the minimax value?"
+  (let* ((s (game-initial-state game))
+	 (player (current-player s))
+	 (root (ch05-value game s player))
+	 (depth (+ 2 (ch05-pursuit-game-max-depth game))))
+    (every #'(lambda (move)
+	       (= root (ch05-value game (make-move game s move) player)))
+	   (list (minimax-decision s game)
+		 (alpha-beta-decision s game #'ch05-no-eval depth)
+		 (alpha-beta-cutoff-decision s game #'ch05-no-eval depth)))))
+
+;;; The line game, a game with loops
+
+(defstructure (ch05-line-game (:include game)
+			      (:constructor create-ch05-line-game))
+  "A game on the squares 1..N: A starts on 1 and B on N, and in turn each
+  moves its token to an adjacent free square or jumps over the other token.
+  A reaching N wins (+1 to A), B reaching 1 wins (-1 to A).  The board is
+  the list (a b)."
+  (n 3))
+
+(defun ch05-make-line-game (n)
+  (create-ch05-line-game
+   :n n
+   :initial-state (make-game-state :board (list 1 n) :players '(A B)
+				   :scores '(A 0 B 0))))
+
+(defmethod legal-moves ((game ch05-line-game) state)
+  (destructuring-bind (a b) (game-state-board state)
+    (let ((me (if (eq (current-player state) 'A) a b))
+	  (other (if (eq (current-player state) 'A) b a))
+	  (moves nil))
+      (dolist (d '(-1 1) (nreverse moves))
+	(let ((to (+ me d)))
+	  (when (= to other) (incf to d))
+	  (when (<= 1 to (ch05-line-game-n game))
+	    (push to moves)))))))
+
+(defmethod make-move ((game ch05-line-game) state move)
+  (destructuring-bind (a b) (game-state-board state)
+    (make-game-state
+     :board (if (eq (current-player state) 'A) (list move b) (list a move))
+     :players (left-rotate (game-state-players state))
+     :scores (copy-list (game-state-scores state))
+     :previous-move move)))
+
+(defmethod game-over? ((game ch05-line-game) state)
+  (destructuring-bind (a b) (game-state-board state)
+    (when (or (= a (ch05-line-game-n game)) (= b 1))
+      (let ((u (if (= a (ch05-line-game-n game)) 1 -1)))
+	(setf (game-state-scores state) (list 'A u 'B (- u))))
+      t)))
+
+(defun ch05-state-key (state)
+  (list (game-state-board state) (current-player state)))
+
+(defun ch05-loop-aware-value (game player)
+  "The value for PLAYER of the start of a two-player win/lose GAME that
+  may loop, by retrograde analysis of the reachable states: a state is won
+  for the player to move when some move reaches a state won for it, and
+  lost when every move reaches a lost one; the states never decided this
+  way are draws by endless play, worth 0."
+  (let ((states (make-hash-table :test #'equal))
+	(value (make-hash-table :test #'equal))
+	(stack (list (game-initial-state game)))
+	(changed t))
+    (loop while stack
+	  do (let* ((s (pop stack))
+		    (key (ch05-state-key s)))
+	       (unless (gethash key states)
+		 (setf (gethash key states) s)
+		 (if (game-over? game s)
+		     (setf (gethash key value)
+			   (getf (game-state-scores s) player))
+		   (dolist (move (legal-moves game s))
+		     (push (make-move game s move) stack))))))
+    (loop while changed
+	  do (setf changed nil)
+	     (maphash
+	      #'(lambda (key s)
+		  (unless (nth-value 1 (gethash key value))
+		    (let ((vs (mapcar #'(lambda (move)
+					  (gethash (ch05-state-key
+						    (make-move game s move))
+						   value))
+				      (legal-moves game s)))
+			  (good (if (eq (current-player s) player) 1 -1)))
+		      (cond ((member good vs)
+			     (setf (gethash key value) good
+				   changed t))
+			    ((every #'(lambda (v) (eql v (- good))) vs)
+			     (setf (gethash key value) (- good)
+				   changed t))))))
+	      states))
+    (gethash (ch05-state-key (game-initial-state game)) value 0)))
+
+;;; Alpha-beta with a cutoff and the order of the moves
+
+(defstructure (ch05-reversed-ttt-game
+	       (:include ttt-game)
+	       (:constructor create-ch05-reversed-ttt-game))
+  "Tic-tac-toe whose legal moves come in the reverse order.")
+
+(defmethod legal-moves ((game ch05-reversed-ttt-game) state)
+  (reverse (call-next-method)))
+
+(defun ch05-ttt-position (n k moves)
+  "An NxN tic-tac-toe game with K in a row, the same game with the moves
+  in reverse order, and the state after MOVES from the start."
+  (let* ((game (make-ttt-game :n n :k k))
+	 (reversed (create-ch05-reversed-ttt-game
+		    :n n :k k :initial-state (game-initial-state game)))
+	 (state (game-initial-state game)))
+    (dolist (move moves)
+      (setf state (make-move game state move)))
+    (list game reversed state)))
+
+(defun ch05-positional-eval (state)
+  "Each mark is worth (7x + 3y) mod 5 to its owner and as much against the
+  other player; the values of the players, in the order of the players."
+  (let ((board (game-state-board state)))
+    (mapcar #'(lambda (player)
+		(let ((e 0))
+		  (dotimes (x (array-dimension board 0) e)
+		    (dotimes (y (array-dimension board 1))
+		      (let ((mark (aref board x y)))
+			(unless (eq mark '-)
+			  (incf e (* (mod (+ (* 7 x) (* 3 y)) 5)
+				     (if (eq mark player) 1 -1)))))))))
+	    (game-state-players state))))
+
+(defun ch05-cutoff-value (game state player eval-fn depth)
+  "The minimax value of STATE for PLAYER, searching DEPTH plies and then
+  applying EVAL-FN, without pruning."
+  (cond ((game-over? game state)
+	 (getf (game-state-scores state) player 0))
+	((<= depth 0)
+	 (elt (funcall eval-fn state)
+	      (position player (game-state-players state))))
+	(t (let ((values (mapcar #'(lambda (move)
+				     (ch05-cutoff-value
+				      game (make-move game state move)
+				      player eval-fn (- depth 1)))
+				 (legal-moves game state))))
+	     (if (eq (current-player state) player)
+		 (reduce #'max values)
+	       (reduce #'min values))))))
+
+(defun ch05-cutoff-move-optimal? (position depth)
+  "Does alpha-beta with a cutoff at DEPTH choose, in both move orders, a
+  move whose depth-limited minimax value is that of the root?"
+  (destructuring-bind (game reversed state) position
+    (let* ((player (current-player state))
+	   (value #'(lambda (move)
+		      (ch05-cutoff-value game (make-move game state move)
+					 player #'ch05-positional-eval
+					 (- depth 1))))
+	   (root (reduce #'max (mapcar value (legal-moves game state)))))
+      (every #'(lambda (g)
+		 (= root (funcall value (alpha-beta-cutoff-decision
+					 state g #'ch05-positional-eval
+					 depth))))
+	     (list game reversed)))))
+
+;;; *-alpha-beta (Ballard's Star1) on chance trees
+
+(defvar *ch05-leaves* 0
+  "The number of leaves evaluated by CH05-STAR1.")
+
+(defun ch05-star1 (tree node alpha beta lo hi)
+  "The expectiminimax value of NODE with alpha-beta pruning carried through
+  the chance nodes thanks to the bounds LO and HI on the leaves (Star1).
+  Every leaf evaluated is counted in *CH05-LEAVES*."
+  (let ((entry (cdr (assoc node (chance-game-tree-nodes tree) :test #'equal))))
+    (if (null entry)
+	(progn (incf *ch05-leaves*)
+	       (expectiminimax-value tree node))
+      (let ((branches (rest entry)))
+	(ecase (first entry)
+	  (max (let ((v lo))
+		 (dolist (b branches v)
+		   (setf v (max v (ch05-star1 tree (cdr b) (max alpha v) beta
+					      lo hi)))
+		   (when (>= v beta) (return v)))))
+	  (min (let ((v hi))
+		 (dolist (b branches v)
+		   (setf v (min v (ch05-star1 tree (cdr b) alpha (min beta v)
+					      lo hi)))
+		   (when (<= v alpha) (return v)))))
+	  (chance (let ((a 0)
+			(r (reduce #'+ branches :key #'car)))
+		    (dolist (b branches a)
+		      (let* ((p (car b))
+			     (rest-p (- r p))
+			     (low (max lo (/ (- alpha a (* rest-p hi)) p)))
+			     (high (min hi (/ (- beta a (* rest-p lo)) p))))
+			(setf r rest-p)
+			(incf a (* p (ch05-star1 tree (cdr b) low high lo hi)))
+			(when (<= (+ a (* r hi)) alpha)
+			  (return (+ a (* r hi))))
+			(when (>= (+ a (* r lo)) beta)
+			  (return (+ a (* r lo)))))))))))))
+
+(defun ch05-random-star-tree (&optional (b 3))
+  "A random tree: MAX over B chance nodes over MIN nodes over B chance
+  nodes over leaves in [-1, 1], with rational probabilities and leaves so
+  that the arithmetic is exact.  The nodes are named (n i), so that no name
+  is taken for a numeric leaf."
+  (let ((nodes nil) (count 0))
+    (labels ((new-name () (list 'n (incf count)))
+	     (leaf () (/ (random-integer -100 100) 100))
+	     (chance-node (make-child)
+	       (let ((name (new-name))
+		     (p (/ (+ 1 (random 9)) 10)))
+		 (push (list name 'chance
+			     (cons p (funcall make-child))
+			     (cons (- 1 p) (funcall make-child)))
+		       nodes)
+		 name))
+	     (min-node ()
+	       (let ((name (new-name)))
+		 (push (list* name 'min
+			      (loop for i below b
+				    collect (cons i (chance-node #'leaf))))
+		       nodes)
+		 name)))
+      (let ((root (new-name)))
+	(push (list* root 'max
+		     (loop for i below b
+			   collect (cons i (chance-node #'min-node))))
+	      nodes)
+	(make-chance-game-tree :root root :nodes nodes)))))
+
+(defun ch05-star1-agrees? (tree)
+  "Does Star1 with the leaf bounds [-1, 1] return the expectiminimax value
+  of TREE, as it does with loose bounds, evaluating no more leaves?"
+  (let* ((root (chance-game-tree-root tree))
+	 (exact (expectiminimax-value tree root))
+	 (loose (progn (setf *ch05-leaves* 0)
+		       (ch05-star1 tree root -1000 1000 -1000 1000)))
+	 (loose-leaves *ch05-leaves*)
+	 (tight (progn (setf *ch05-leaves* 0)
+		       (ch05-star1 tree root -1000 1000 -1 1))))
+    (and (= exact loose) (= exact tight) (<= *ch05-leaves* loose-leaves))))
+
 (deftest exercises-ch05
   "Test the exercises of chapter 5"
+
+  ;; 5-Adversarial-Search/ex_3
+  "ch05-ex03: in pursuit-evasion, minimax and alpha-beta choose moves that"
+  "keep the minimax value, and on a map that is a tree P always catches E."
+  ((setq ch05-cyclic (ch05-make-pursuit-game
+		      '((a b) (b c) (c d) (d a) (b e) (e d)) 'b 'd 7)))
+  ((setq ch05-path (ch05-make-pursuit-game '((a b) (b c) (c d) (c e))
+					   'a 'd 9)))
+  ((ch05-decisions-optimal? ch05-cyclic) t)
+  ((ch05-decisions-optimal? ch05-path) t)
+  ((ch05-value ch05-path (game-initial-state ch05-path) 'P)
+   (> * (- (+ 9 1))))
 
   ;; 5-Adversarial-Search/ex_7
   "ch05-ex07: against MIN playing at random, MAX playing minimax gets at"
@@ -231,6 +552,13 @@
   ((expectiminimax-value ch05-tree 'A) (numberp *))
   ((loop repeat 20 collect (ch05-play-tree-vs-random ch05-tree))
    (every #'(lambda (u) (>= u (expectiminimax-value ch05-tree 'A))) *))
+
+  ;; 5-Adversarial-Search/ex_8
+  "ch05-ex08: with the loops handled by retrograde analysis, the line game"
+  "of n squares is won by A for even n and lost for odd n."
+  ((loop for n from 3 to 8
+	 collect (ch05-loop-aware-value (ch05-make-line-game n) 'A))
+   (equal * (loop for n from 3 to 8 collect (if (evenp n) 1 -1))))
 
   ;; 5-Adversarial-Search/ex_9
   "ch05-ex09: with the linear evaluation 3 X2 + X1 - (3 O2 + O1), depth-2"
@@ -264,6 +592,17 @@
 		     (game-initial-state (make-ttt-game :n 1 :k 2)))
    (= * (ch05-nodes-formula 1)))
 
+  ;; 5-Adversarial-Search/ex_11
+  "ch05-ex11: on larger tic-tac-toe boards, alpha-beta with a cutoff"
+  "chooses a move with the depth-limited minimax value of the root, in"
+  "both orders of the moves."
+  ((ch05-cutoff-move-optimal?
+    (ch05-ttt-position 4 3 '((1 1) (1 2) (0 0) (3 3))) 3)
+   t)
+  ((ch05-cutoff-move-optimal?
+    (ch05-ttt-position 5 4 '((2 2) (0 0) (2 3) (3 3) (1 1))) 3)
+   t)
+
   ;; 5-Adversarial-Search/ex_18
   "ch05-ex18: expectiminimax on the small chance tree equals a direct"
   "computation, and alpha-beta pruning with bounded leaves agrees."
@@ -279,6 +618,12 @@
   ((ch05-pruned-value (make-small-chance-game-tree ch05-leaves) 'a
 		      minus-infinity infinity 0 10)
    (< (abs (- * (ch05-small-tree-value ch05-leaves))) 1e-4))
+
+  ;; 5-Adversarial-Search/ex_19
+  "ch05-ex19: *-alpha-beta returns the expectiminimax value of random"
+  "chance trees, evaluating no more leaves than without the leaf bounds."
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 19)) t))
+  ((loop repeat 20 always (ch05-star1-agrees? (ch05-random-star-tree))) t)
 
   ;; 5-Adversarial-Search/ex_20
   "ch05-ex20: a positive affine transformation of the leaves does not"
