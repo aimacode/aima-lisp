@@ -87,9 +87,18 @@
 
 ;;;; Exact Inference by Enumeration [Figure 13.11]
 
+(defun observed-distribution (query e bn)
+  "The distribution of a QUERY variable that the evidence E observes: all
+  the probability on its observed value."
+  (mapcar #'(lambda (value)
+              (cons value (if (equal value (event-value query e)) 1 0)))
+          (bn-node-values (bn-variable-node query bn))))
+
 (defun enumeration-ask (query e bn)
   "The distribution of the QUERY variable given the evidence event E.
   Only the ancestors of the query and evidence variables are enumerated."
+  (when (event-assigns? query e)
+    (return-from enumeration-ask (observed-distribution query e bn)))
   (let ((nodes (bn-relevant-nodes (cons query (mapcar #'car e)) bn)))
     (normalize-distribution
      (mapcar #'(lambda (value)
@@ -184,6 +193,8 @@
 (defun elimination-ask (query e bn)
   "The distribution of the QUERY variable given the evidence E, by variable elimination.
   The variables are taken in reverse topological order."
+  (when (event-assigns? query e)
+    (return-from elimination-ask (observed-distribution query e bn)))
   (let ((factors nil))
     (dolist (node (reverse (bayes-net-nodes bn)))
       (let ((V (bn-node-variable node)))
