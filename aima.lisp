@@ -333,7 +333,7 @@
   "Tests of the exercises of chapter 23"
   ("language" / "test-exercises-ch23"))
 
-(def-aima-system exercises-ch25 (robotics)
+(def-aima-system exercises-ch25 (robotics search)
   "Tests of the exercises of chapter 25"
   ("robotics" / "test-exercises-ch25"))
 

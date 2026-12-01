@@ -203,6 +203,200 @@
               (probability-of t (elimination-ask query e bn))
               size-forward size-backward)))))
 
+;;; HMMs in matrix form, with any number of states and evidence symbols:
+;;; A[i,j] = P(X_t+1 = j | X_t = i) and B[i,o] = P(E_t = o | X_t = i).
+
+(defun ch15-matrix-filter (a b prior observations)
+  "The filtered distributions (vectors) after each of the OBSERVATIONS."
+  (let* ((n (length prior))
+	 (f (coerce prior 'vector))
+	 (out nil))
+    (dolist (o observations (nreverse out))
+      (let ((g (make-array n :initial-element 0d0)))
+	(dotimes (i n)
+	  (let ((fi (aref f i)))
+	    (unless (zerop fi)
+	      (dotimes (j n)
+		(let ((aij (aref a i j)))
+		  (unless (zerop aij)
+		    (incf (aref g j) (* fi aij))))))))
+	(dotimes (j n)
+	  (setf (aref g j) (* (aref g j) (aref b j o))))
+	(let ((total (reduce #'+ g)))
+	  (dotimes (j n)
+	    (setf (aref g j) (/ (aref g j) total))))
+	(setf f g)
+	(push g out)))))
+
+(defun ch15-vector-argmax (v)
+  (let ((best 0))
+    (dotimes (i (length v) best)
+      (when (> (aref v i) (aref v best))
+	(setf best i)))))
+
+(defun ch15-sample-index (matrix row)
+  "Draw a column index of MATRIX with the probabilities of ROW."
+  (let ((r (random 1d0))
+	(last-positive 0))
+    (dotimes (j (array-dimension matrix 1) last-positive)
+      (let ((p (aref matrix row j)))
+	(when (plusp p)
+	  (setf last-positive j)
+	  (decf r p)
+	  (when (minusp r)
+	    (return j)))))))
+
+;;; A small maze: # walls, the robot on the . cells; the sensor reports the
+;;; four wall bits (up, down, left, right), each wrong with probability
+;;; epsilon.
+
+(defparameter *ch15-maze* '("#######"
+			    "#.....#"
+			    "#.#.#.#"
+			    "#.....#"
+			    "#######"))
+
+(defparameter *ch15-maze-moves* '((-1 0) (1 0) (0 -1) (0 1)))
+
+(defun ch15-maze-free-p (r c)
+  (char= (char (nth r *ch15-maze*) c) #\.))
+
+(defun ch15-maze-cells ()
+  (loop for row in *ch15-maze* for r from 0
+	nconc (loop for c below (length row)
+		    when (ch15-maze-free-p r c) collect (list r c))))
+
+(defun ch15-maze-walls (cell)
+  (mapcar #'(lambda (m) (not (ch15-maze-free-p (+ (first cell) (first m))
+					     (+ (second cell) (second m)))))
+	  *ch15-maze-moves*))
+
+(defun ch15-wall-symbols ()
+  "The 16 possible readings of the four wall bits."
+  (let ((symbols '(nil)))
+    (dotimes (k 4 symbols)
+      (setf symbols (loop for s in symbols nconc (list (cons t s) (cons nil s)))))))
+
+(defun ch15-maze-hmm (epsilon)
+  "Return the cells, A, B and the index of the true reading of each cell."
+  (let* ((cells (ch15-maze-cells))
+	 (n (length cells))
+	 (symbols (ch15-wall-symbols))
+	 (a (make-array (list n n) :initial-element 0d0))
+	 (b (make-array (list n (length symbols)) :initial-element 0d0)))
+    (loop for cell in cells for i from 0
+	  do (let ((neighbours
+		     (loop for m in *ch15-maze-moves*
+			   for next = (list (+ (first cell) (first m))
+					    (+ (second cell) (second m)))
+			   when (ch15-maze-free-p (first next) (second next))
+			     collect (position next cells :test #'equal))))
+	       (dolist (j neighbours)
+		 (setf (aref a i j) (/ 1d0 (length neighbours)))))
+	     (let ((walls (ch15-maze-walls cell)))
+	       (loop for s in symbols for o from 0
+		     do (let ((wrong (count nil (mapcar #'eq walls s))))
+			  (setf (aref b i o)
+				(* (expt epsilon wrong)
+				   (expt (- 1 epsilon) (- 4 wrong))))))))
+    (values cells a b
+	    (mapcar #'(lambda (cell)
+			(position (ch15-maze-walls cell) symbols :test #'equal))
+		    cells))))
+
+(defun ch15-maze-final-filter (epsilon path)
+  "The filtered distribution after the true readings along PATH (cells)."
+  (multiple-value-bind (cells a b true-symbol) (ch15-maze-hmm epsilon)
+    (let ((observations
+	    (mapcar #'(lambda (cell)
+			(nth (position cell cells :test #'equal) true-symbol))
+		    path))
+	  (prior (make-list (length cells)
+			    :initial-element (/ 1d0 (length cells)))))
+      (car (last (ch15-matrix-filter a b prior observations))))))
+
+;;; An n x m grid robot with state (x y heading): it keeps its heading with
+;;; probability KEEP, otherwise (or at a wall) it picks a new one at random;
+;;; the sensor reports the true cell with probability .1, each of the 8
+;;; around it with .05, each of the 16 around those with .025, and nothing
+;;; otherwise (readings off the grid are also nothing).
+
+(defparameter *ch15-headings* '((0 1) (1 0) (0 -1) (-1 0)))
+
+(defun ch15-heading-index (n m x y h)
+  (declare (ignore n))
+  (+ (* x m 4) (* y 4) h))
+
+(defun ch15-grid-heading-hmm (n m keep)
+  "Return A and B; the evidence symbols are the n*m cells, x-major, and
+  then nothing."
+  (let* ((size (* n m 4))
+	 (a (make-array (list size size) :initial-element 0d0))
+	 (b (make-array (list size (+ (* n m) 1)) :initial-element 0d0)))
+    (dotimes (x n)
+      (dotimes (y m)
+	(dotimes (h 4)
+	  (flet ((inside (d)
+		   (let ((step (nth d *ch15-headings*)))
+		     (and (< -1 (+ x (first step)) n)
+			  (< -1 (+ y (second step)) m)))))
+	    (let* ((i (ch15-heading-index n m x y h))
+		   (options (remove-if-not #'inside '(0 1 2 3)))
+		   (weights (if (inside h)
+				(mapcar #'(lambda (d)
+					    (+ (/ (- 1d0 keep) (length options))
+					       (if (= d h) keep 0d0)))
+					options)
+			      (mapcar #'(lambda (d) (declare (ignore d))
+					  (/ 1d0 (length options)))
+				      options))))
+	      (loop for d in options for w in weights
+		    do (let ((step (nth d *ch15-headings*)))
+			 (incf (aref a i (ch15-heading-index
+					  n m (+ x (first step)) (+ y (second step)) d))
+			       w)))
+	      (let ((total 0d0))
+		(dotimes (cx n)
+		  (dotimes (cy m)
+		    (let ((p (case (max (abs (- cx x)) (abs (- cy y)))
+			       (0 0.1d0) (1 0.05d0) (2 0.025d0) (t 0d0))))
+		      (setf (aref b i (+ (* cx m) cy)) p)
+		      (incf total p))))
+		(setf (aref b i (* n m)) (- 1d0 total))))))))
+    (values a b)))
+
+(defun ch15-track-error (n m a b steps)
+  "Simulate STEPS moves and readings of the grid robot from a random state,
+  filter them, and return the mean Manhattan distance between the true cell
+  and the mode of the filtered location, after the first 5 steps."
+  (let* ((size (* n m 4))
+	 (prior (make-list size :initial-element (/ 1d0 size)))
+	 (state (random size))
+	 (cells nil)
+	 (observations nil))
+    (dotimes (k steps)
+      (setf state (ch15-sample-index a state))
+      (push (list (floor state (* m 4)) (floor (mod state (* m 4)) 4)) cells)
+      (push (ch15-sample-index b state) observations))
+    (setf cells (nreverse cells) observations (nreverse observations))
+    (let ((errors
+	    (loop for f in (ch15-matrix-filter a b prior observations)
+		  for (x y) in cells
+		  collect (let ((location (make-array (* n m) :initial-element 0d0)))
+			    (dotimes (s size)
+			      (incf (aref location (floor s 4)) (aref f s)))
+			    (let ((mode (ch15-vector-argmax location)))
+			      (+ (abs (- (floor mode m) x))
+				 (abs (- (mod mode m) y))))))))
+      (/ (reduce #'+ (nthcdr 5 errors)) (- steps 5)))))
+
+(defun ch15-mean-track-error (keep runs seed)
+  "The mean of CH15-TRACK-ERROR over RUNS seeded runs of 40 steps on 6x6."
+  #+sbcl (setf *random-state* (sb-ext:seed-random-state seed))
+  #-sbcl (declare (ignore seed))
+  (multiple-value-bind (a b) (ch15-grid-heading-hmm 6 6 keep)
+    (/ (loop repeat runs sum (ch15-track-error 6 6 a b 40)) runs)))
+
 (deftest exercises-ch15
   "Test the exercises of chapter 15"
 
@@ -342,4 +536,38 @@
                      (= sb (fifth (first *)))
                      (<= sf 3) (<= sb 3))))
           *))
+
+  ;; 15-Probabilistic-Reasoning-Over-Time/ex_6
+  "ch15-ex06: perfect sensing singles out one cell, and small noise keeps"
+  "it as the posterior mode"
+  ((setq ch15-maze-path '((1 1) (1 2) (1 3) (2 3))))
+  ((ch15-maze-final-filter 0d0 ch15-maze-path)
+   (= 1 (count-if #'plusp *)))
+  ((let ((exact (ch15-vector-argmax (ch15-maze-final-filter 0d0 ch15-maze-path))))
+     (loop for epsilon in '(0.01d0 0.001d0)
+	   always (= (ch15-vector-argmax (ch15-maze-final-filter epsilon ch15-maze-path))
+		     exact)))
+   t)
+  ((every #'(lambda (row) (approximately-equal (reduce #'+ row) 1 1e-9))
+	  (multiple-value-bind (cells a) (ch15-maze-hmm 0.01d0)
+	    (loop for i below (length cells)
+		  collect (loop for j below (length cells) collect (aref a i j)))))
+   t)
+
+  ;; 15-Probabilistic-Reasoning-Over-Time/ex_10
+  "ch15-ex10: filtering the grid robot with heading (keep .8) stays near the"
+  "true cell, mean error over 8 seeded runs well below a fixed guess (3)"
+  ((multiple-value-bind (a b) (ch15-grid-heading-hmm 6 6 0.8d0)
+     (and (loop for i below 144
+		always (approximately-equal
+			(loop for j below 144 sum (aref a i j)) 1 1e-9))
+	  (loop for i below 144
+		always (approximately-equal
+			(loop for o below 37 sum (aref b i o)) 1 1e-9))))
+   t)
+  ((ch15-mean-track-error 0.8d0 8 10) (<= * 2.5))
+
+  ;; 15-Probabilistic-Reasoning-Over-Time/ex_11
+  "ch15-ex11: the same with keep .7"
+  ((ch15-mean-track-error 0.7d0 8 11) (<= * 2.5))
   )
