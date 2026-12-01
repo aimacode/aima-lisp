@@ -64,7 +64,8 @@
 	(untried (make-hash-table :test #'equal))
 	(unbacktracked (make-hash-table :test #'equal))
 	(s nil)
-	(a nil))
+	(a nil)
+	(backtracking nil))
     #'(lambda (s1)
 	(if (goal-test problem s1)
 	    (setf a nil)
@@ -73,12 +74,17 @@
 	      (setf (gethash s1 untried) (online-actions problem s1)))
 	    (when s
 	      (setf (gethash (list s a) result) s1)
-	      (push s (gethash s1 unbacktracked)))
+	      ;; a move made to backtrack is not a new step forward, or the
+	      ;; agent would go back and forth between two states forever
+	      (unless backtracking
+		(push s (gethash s1 unbacktracked))))
+	    (setf backtracking nil)
 	    (cond ((gethash s1 untried)
 		   (setf a (pop (gethash s1 untried))))
 		  ((null (gethash s1 unbacktracked))
 		   (setf a nil))
 		  (t ;; an action b such that result[s1, b] = POP(unbacktracked[s1])
+		   (setf backtracking t)
 		   (let ((back (pop (gethash s1 unbacktracked))))
 		     (setf a (find-if #'(lambda (b)
 					  (equal (gethash (list s1 b) result)
