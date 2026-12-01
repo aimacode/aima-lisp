@@ -97,4 +97,60 @@
   ((progn (initialize wenv) (typep wenv 'wumpus-world)) t)
   ((get-percept wenv (first (environment-agents wenv)))
    '(nil breeze nil nil nil))
+
+  "Edge cases: a percept sequence missing from the table, and no matching"
+  "rule, give no action; a random program with one action always takes it."
+  ((funcall (make-table-driven-agent-program *two-square-vacuum-table*)
+	    '(C clean))
+   nil)
+  ((funcall (make-table-driven-agent-program nil) '(A dirty)) nil)
+  ((funcall (make-simple-reflex-agent-program nil) '(A dirty)) nil)
+  ((funcall (make-model-based-reflex-agent-program
+	     nil #'(lambda (s a p m) (declare (ignore s a m)) p))
+	    '(A dirty))
+   nil)
+  ((loop repeat 10 collect (funcall (make-random-agent-program '(suck))
+				    '(A clean)))
+   (every #'(lambda (a) (eq a 'suck)) *))
+  "The reactive vacuum agent always sucks on dirt; the random one only"
+  "chooses among its actions."
+  ((funcall (agent-program (make-reactive-vacuum-agent)) '(bump dirt home))
+   'suck)
+  ((loop repeat 20 collect (funcall (agent-program (make-random-vacuum-agent))
+				    '(nil nil nil)))
+   (subsetp * '(suck forward (turn right) (turn left) shut-off)
+	    :test #'equal))
+  "A new agent has score 0 and a program that does nothing."
+  ((let ((agent (make-agent)))
+     (list (agent-score agent) (funcall (agent-program agent) '(A clean))))
+   '(0 nil))
+  "Zero steps leave the world and the score unchanged; an already clean"
+  "world earns 2 points per step."
+  ((let ((env (make-two-square-vacuum-world
+	       :stream nil :max-steps 0 :aspec '(simple-reflex-vacuum-agent)
+	       :status (list (cons 'A 'dirty) (cons 'B 'dirty)) :location 'A)))
+     (run-environment env)
+     (list (environment-step env) (agent-score (first (environment-agents env)))
+	   (two-square-vacuum-clean? env)))
+   '(0 0 nil))
+  ((let ((env (make-two-square-vacuum-world
+	       :stream nil :max-steps 7 :aspec '(model-based-vacuum-agent)
+	       :status (list (cons 'A 'clean) (cons 'B 'clean)) :location 'B)))
+     (run-environment env)
+     (agent-score (first (environment-agents env))))
+   (= * (* 2 7)))
+  ((let ((env (make-two-square-vacuum-world
+	       :stream nil :max-steps 1 :aspec '(simple-reflex-vacuum-agent)
+	       :status (list (cons 'A 'dirty) (cons 'B 'dirty)) :location 'B)))
+     (run-environment env)
+     (agent-score (first (environment-agents env))))
+   1)
+  "A grid world without dirt: the start square is never free, and the"
+  "vacuum agent's dirt percept is empty."
+  ((let ((env (make-vacuum-world :size (@ 3 3) :cspec nil :stream nil
+				 :aspec '(reactive-vacuum-agent))))
+     (initialize env)
+     (list (free-loc? (@ 1 1) env)
+	   (get-percept env (first (environment-agents env)))))
+   '(nil (nil nil home)))
   )
