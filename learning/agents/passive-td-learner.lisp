@@ -6,9 +6,8 @@
 
 (defvar *alpha* 1.0)     ;;; initial learning rate parameter
 
-(defun make-passive-td-learner ()
+(defun make-passive-td-learner (&optional (U (make-hash-table :test #'equal)))
   (let ((percepts nil)
-	(U (make-hash-table :test #'equal))
 	(N (make-hash-table :test #'equal)))
     #'(lambda (e)
 	(push e percepts)
@@ -25,15 +24,18 @@
 (defun td-update (U e percepts N &aux (terminalp (mdp-percept-terminalp e))
 		                      (j (mdp-percept-state e))
 		                      (r (mdp-percept-reward e)))
-  (cond (terminalp
-	 (setf (gethash j U)
-	       (running-average (gethash j U) r (gethash j N))))
-	((length>1 percepts)
-	 (let* ((e2 (second percepts))
-		(i (mdp-percept-state e2)))
-	   (incf (gethash i U)
-		 (* (current-alpha (gethash j N))
-		    (+ r (- (gethash j U) (gethash i U)))))))))
+  ;; A terminal state averages its rewards; then the previous state i moves
+  ;; towards R(i) + U(j), as in Figure 22.4: its own reward, not that of j,
+  ;; which would count the reward of a terminal state twice.
+  (when terminalp
+    (setf (gethash j U)
+	  (running-average (gethash j U) r (- (gethash j N) 1))))
+  (when (length>1 percepts)
+    (let* ((e2 (second percepts))
+	   (i (mdp-percept-state e2)))
+      (incf (gethash i U)
+	    (* (current-alpha (gethash i N))
+	       (+ (mdp-percept-reward e2) (- (gethash j U) (gethash i U))))))))
 
 
 
