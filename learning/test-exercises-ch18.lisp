@@ -841,9 +841,6 @@
   ((attribute-name (the-biggest #'(lambda (a) (ch18-gain-ratio a ch18-ids '(willwait yes no)))
 				ch18-id-attributes))
    (not (eq * 'id)))
-  ((attribute-name (the-biggest #'(lambda (a) (ch18-gain-ratio a ch18-ids '(willwait yes no)))
-				ch18-id-attributes))
-   (not (eq * 'id)))
   "As in the community answer: the ID has gain 1 but ratio 1/log2(12), and"
   "Patrons has the ratio 0.3707"
   ((list (ch18-gain-ratio (first ch18-id-attributes) ch18-ids '(willwait yes no))
