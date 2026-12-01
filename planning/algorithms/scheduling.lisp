@@ -129,7 +129,7 @@
 (defun minimum-slack-schedule (problem)
   "The greedy minimum slack algorithm [Sec. 11.6.2]: repeatedly schedule,
   among the actions whose predecessors are scheduled, the one with the
-  least slack.  Return the schedule and its makespan."
+  least slack.  Return the schedule and its makespan, or :FAIL."
   (multiple-value-bind (makespan times) (critical-path problem)
     (declare (ignore makespan))
     (let ((order nil)
@@ -161,12 +161,12 @@
 
 (defun optimal-schedule (problem)
   "The best of the schedules built from every interleaving of the jobs.
-  Return the schedule and its makespan; this is practical only for small
-  problems."
+  Return the schedule and its makespan, or :FAIL if no interleaving can be
+  scheduled; this is practical only for small problems."
   (let ((best nil) (best-makespan nil))
     (dolist (order (job-shop-orders (job-shop-problem-jobs problem)))
       (multiple-value-bind (schedule makespan) (job-shop-list-schedule problem order)
 	(unless (eq schedule :fail)
 	  (when (or (null best) (< makespan best-makespan))
 	    (setf best schedule best-makespan makespan)))))
-    (values best best-makespan)))
+    (if best-makespan (values best best-makespan) :fail)))
