@@ -339,6 +339,10 @@
   "Tests of the exercises of chapter 23"
   ("language" / "test-exercises-ch23"))
 
+(def-aima-system exercises-ch24 (perception)
+  "Tests of the exercises of chapter 24"
+  ("perception" / "test-exercises-ch24"))
+
 (def-aima-system exercises-ch25 (robotics search)
   "Tests of the exercises of chapter 25"
   ("robotics" / "test-exercises-ch25"))
@@ -350,7 +354,7 @@
   exercises-ch10 exercises-ch11 exercises-ch12 exercises-ch13 exercises-ch14
   exercises-ch15 exercises-ch16 exercises-ch17 exercises-ch18
   exercises-ch19 exercises-ch20 exercises-ch21 exercises-ch22
-  exercises-ch23 exercises-ch25)
+  exercises-ch23 exercises-ch24 exercises-ch25)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
