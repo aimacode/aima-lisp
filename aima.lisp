@@ -297,11 +297,24 @@
   "Tests of the exercises of chapter 14"
   ("uncertainty" / "test-exercises-ch14"))
 
+(def-aima-system exercises-ch15 (uncertainty)
+  "Tests of the exercises of chapter 15"
+  ("uncertainty" / "test-exercises-ch15"))
+
+(def-aima-system exercises-ch16 (uncertainty)
+  "Tests of the exercises of chapter 16"
+  ("uncertainty" / "test-exercises-ch16"))
+
+(def-aima-system exercises-ch17 (uncertainty multiagent)
+  "Tests of the exercises of chapter 17"
+  ("uncertainty" / "test-exercises-ch17"))
+
 (def-aima-system exercises ()
   "Tests of the exercises of the book, one system per chapter"
   exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
   exercises-ch06 exercises-ch07 exercises-ch08 exercises-ch09
-  exercises-ch10 exercises-ch11 exercises-ch13 exercises-ch14)
+  exercises-ch10 exercises-ch11 exercises-ch13 exercises-ch14
+  exercises-ch15 exercises-ch16 exercises-ch17)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
