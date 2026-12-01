@@ -68,4 +68,28 @@
   "Alternating offers with equal discount factors 1/2: the first gets 2/3."
   ((multiple-value-list (alternating-offers-bargaining 1/2 1/2)) '(2/3 1/3))
   ((multiple-value-list (alternating-offers-bargaining 0 9/10)) '(1/10 9/10))
+
+  "Edge cases: a one-strategy game, equal payoffs and a constant game."
+  ((dominant-strategy '((5))) 0)
+  ((iterated-dominance '((5)) '((3))) '((0) (0)))
+  ((pure-nash-equilibria '((5)) '((3))) '((0 0)))
+  ((multiple-value-list (solve-zero-sum-game '((4)))) '(4 (1) (1)))
+  ((solve-zero-sum-game '((2 2) (2 2))) 2)
+  ((dominates? '(1 1) '(1 1)) nil)
+  ((dominates? '(1 1) '(1 1) nil) nil)
+  ((pure-nash-equilibria '((1 1) (1 1)) '((1 1) (1 1))) '((0 0) (0 1) (1 0) (1 1)))
+  "Edge cases: a single player, and an additive game."
+  ((shapley-value '(a) #'(lambda (c) (if c 7 0))) '((a . 7)))
+  ((in-core? '(a) #'(lambda (c) (if c 7 0)) '((a . 7))) *)
+  ((shapley-value '(a b c) #'length) '((a . 1) (b . 1) (c . 1)))
+  "Edge cases: tied bids, no tasks, a single ballot, a patient-less B."
+  ((contract-net '(t1) '(r1 r2) #'(lambda (agent task) (declare (ignore agent task)) 5))
+   '((t1 r1 . 5)))
+  ((contract-net nil '(r1) #'(lambda (agent task) (declare (ignore agent task)) 5)) nil)
+  ((multiple-value-list (vickrey-auction '((ann . 10) (bob . 10))))
+   (and (member (first *) '(ann bob)) (= (second *) 10)))
+  ((list (plurality-winner '((b a c))) (borda-winner '((b a c)))
+         (condorcet-winner '((b a c))))
+   '(b b b))
+  ((multiple-value-list (alternating-offers-bargaining 1/2 0)) '(1 0))
   )

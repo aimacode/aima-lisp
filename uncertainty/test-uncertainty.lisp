@@ -359,4 +359,96 @@ probability ( Earthquake ) { table 0.002, 0.998; }")))
   ((multiple-value-list
     (decision-network-best-action *umbrella-decision-network* '((forecast . t))))
    (and (eq (first *) 'take) (approximately-equal (second *) 58.71 0.01)))
+
+  "Edge cases: inference in Bayes nets.  Evidence on the query variable"
+  "puts all the probability on its observed value."
+  ((enumeration-ask 'burglary '((burglary . t)) *burglary-net*) '((t . 1) (nil . 0)))
+  ((elimination-ask 'burglary '((burglary . nil) (johncalls . t)) *burglary-net*)
+   '((t . 0) (nil . 1)))
+  ((enumeration-ask 'weather '((weather . rainy)) weather-net)
+   '((sunny . 0) (rainy . 1) (cloudy . 0)))
+  "A single variable without evidence keeps its prior:"
+  ((setq one-node-net (bayes-net '((a () 3/10)))))
+  ((enumeration-ask 'a nil one-node-net) '((t . 3/10) (nil . 7/10)))
+  ((elimination-ask 'a nil one-node-net) '((t . 3/10) (nil . 7/10)))
+  "Probabilities 0 and 1: B is a copy of A, observed true."
+  ((setq copy-net (bayes-net '((a () 1/2) (b (a) (((t) . 1) ((nil) . 0)))))))
+  ((enumeration-ask 'a '((b . t)) copy-net) '((t . 1) (nil . 0)))
+  ((elimination-ask 'a '((b . t)) copy-net) '((t . 1) (nil . 0)))
+  ((rejection-sampling 'a '((b . t)) copy-net 100) '((t . 1) (nil . 0)))
+  ((likelihood-weighting 'a '((b . t)) copy-net 100) '((t . 1) (nil . 0)))
+  ((gibbs-ask 'a '((b . t)) copy-net 50) '((t . 1) (nil . 0)))
+  "A certain root and a child that is never true; its observation is"
+  "impossible, so rejection sampling keeps no sample."
+  ((setq certain-net (bayes-net '((a () 1) (b (a) (((t) . 0) ((nil) . 1)))))))
+  ((loop repeat 20 collect (prior-sample certain-net))
+   (every #'(lambda (event) (equal event '((a . t) (b . nil)))) *))
+  ((rejection-sampling 'a '((b . t)) certain-net 100) '((t . 0) (nil . 0)))
+  ((prob-dist-table (enumerate-joint-ask 'cavity '((cavity . t)) *dentist-joint*))
+   (approximately-equal * '((t . 1) (nil . 0)) 1e-6))
+  ((prob-dist-probability (make-prob-dist 'x) 'a) 0)
+
+  "Edge cases: temporal models.  No evidence leaves the prior; one"
+  "observation makes smoothing equal to filtering."
+  ((hmm-filter *umbrella-hmm* nil) '(0.5 0.5))
+  ((forward-backward *umbrella-hmm* nil) nil)
+  ((forward-backward *umbrella-hmm* '(t))
+   (approximately-equal * (list (hmm-filter *umbrella-hmm* '(t))) 1e-6))
+  ((hmm-viterbi *umbrella-hmm* '(t)) '(0))
+  ((hmm-viterbi *umbrella-hmm* '(nil)) '(1))
+  ((mapcar (make-fixed-lag-smoother *umbrella-hmm* 3) '(t t)) '(nil nil))
+  ((particle-filtering t 1 *umbrella-hmm*)
+   (and (= (length *) 1) (member (first *) '(0 1))))
+  ((kalman-filter (make-kalman-model :transition '((1)) :sensor '((1))
+                                     :transition-noise '((1)) :sensor-noise '((1)))
+                  '(0) '((1)) nil)
+   nil)
+  "With a noiseless sensor the estimate is the observation, with variance 0."
+  ((kalman-filter (make-kalman-model :transition '((1)) :sensor '((1))
+                                     :transition-noise '((1)) :sensor-noise '((0)))
+                  '(0) '((1)) '(3))
+   (approximately-equal * '(((3) . ((0)))) 1e-6))
+  ((bn-variables (dbn-unroll *umbrella-dbn* 0)) '(rain_0))
+
+  "Edge cases: decisions.  A single action is always chosen; an observation"
+  "that does not depend on the state has no value."
+  ((decision-network-best-action
+    (make-decision-network :bn (bayes-net '((rain () 3/10))) :decision 'umbrella
+                           :actions '(take) :utility-variables '(rain)
+                           :utility #'(lambda (action event)
+                                        (declare (ignore action))
+                                        (if (event-value 'rain event) 1 0)))
+    nil)
+   'take)
+  ((value-of-perfect-information
+    (make-evidence-variable :name 'coin :values '(heads tails)
+                            :likelihood #'(lambda (v s) (declare (ignore v s)) 1/2))
+    '((1 . 1/4) (2 . 1/4) (3 . 1/4) (4 . 1/4)) '(1 2 3 4 none) oil-utility)
+   0)
+  ((funcall (make-information-gathering-agent
+             :belief '((1 . 0) (2 . 1) (3 . 0) (4 . 0))
+             :actions '(1 2 3 4 none) :utility oil-utility :evidence nil)
+            nil)
+   2)
+  ((mapcar (make-dt-agent-program
+            :prior '((rain . 1/2) (dry . 1/2)) :actions '(wait)
+            :transition #'(lambda (s a s2) (declare (ignore a)) (if (eq s s2) 1 0))
+            :sensor #'(lambda (e s) (declare (ignore e s)) 1)
+            :utility #'(lambda (a s) (declare (ignore a s)) 0))
+           '(t nil t))
+   '(wait wait wait))
+
+  "Edge cases: MDPs.  With only a terminal state the utility is its reward;"
+  "a single action is the policy."
+  ((gethash 'w (value-iteration (alists->mdp nil '((w 1)) :terminal-states '(w)))) 1)
+  ((setq chain-mdp (alists->mdp '((a (go ((w 1))))) '((a -1) (w 5))
+                                :initial-state 'a :terminal-states '(w))))
+  ((gethash 'a (value-iteration chain-mdp)) 4)
+  ((caar (gethash 'a (policy-iteration chain-mdp))) 'go)
+  ((belief-grid 1 5) '((1)))
+  "With gamma = 0 the utility of a belief state is its expected reward."
+  ((setf (pomdp-gamma two-state-pomdp) 0))
+  ((utility-of-belief (pomdp-value-iteration two-state-pomdp 0.1) '(1/2 1/2))
+   (approximately-equal * 1/2 1e-6))
+  ((nth-value 2 (generate-citation-world 0)) nil)
   )
