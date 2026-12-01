@@ -76,6 +76,111 @@
   (loop for k from 0 below r
 	sum (* (ch18-binomial r k) (expt n (- r k)) (nth k '(1 1 2 5)))))
 
+;;; The family of exercise 19.8 in the community answer, and FOIL as in
+;;; aima-python: the candidate literals in a fixed order (the predicates by
+;;; name, the variables of the clause in order of appearance, then the new
+;;; ones, the first new argument always the first new variable), the first
+;;; literal of highest gain, and the positive examples covered by a clause
+;;; told to the background as facts of the target.
+
+(defparameter *ch19-parents*
+  '((Elizabeth Anne) (Elizabeth Andrew) (Philip Anne) (Philip Andrew) (Anne Peter) (Anne Zara)
+    (Mark Peter) (Mark Zara) (Andrew Beatrice) (Andrew Eugenie) (Sarah Beatrice) (Sarah Eugenie)))
+
+(defun ch19-answer-examples ()
+  "The people, the positive (ancestor) and the negative pairs, as bindings."
+  (let* ((people (sort (remove-duplicates (apply #'append *ch19-parents*)) #'string< :key #'symbol-name))
+	 (pairs (mapcar #'rest (ch19-closure (mapcar #'(lambda (p) (cons 'parent p)) *ch19-parents*)))))
+    (values people
+	    (loop for a in people
+		  nconc (loop for b in people
+			      when (member (list a b) pairs :test #'equal)
+				collect (list (cons '?x a) (cons '?y b))))
+	    (loop for a in people
+		  nconc (loop for b in people
+			      unless (member (list a b) pairs :test #'equal)
+				collect (list (cons '?x a) (cons '?y b)))))))
+
+(defun ch19-closure (parent-facts)
+  "The (ancestor a b) facts of the transitive closure of PARENT-FACTS."
+  (let ((pairs (mapcar #'rest parent-facts)))
+    (loop for new = (remove-duplicates
+		     (append pairs (loop for (x y) in pairs
+					 append (loop for (y2 z) in pairs when (eq y y2) collect (list x z))))
+		     :test #'equal)
+	  until (= (length new) (length pairs))
+	  do (setf pairs new))
+    (mapcar #'(lambda (p) (cons 'ancestor p)) pairs)))
+
+(defvar *ch19-new-variables* 0)
+
+(defun ch19-answer-literals (clause background)
+  (let ((old nil))
+    (dolist (l clause)
+      (dolist (x (rest l)) (when (and (foil-variable? x) (not (member x old))) (setf old (append old (list x))))))
+    (let ((literals nil))
+      (dolist (pa (sort (background-predicates background) #'string< :key #'(lambda (pa) (symbol-name (car pa)))))
+	(let ((new (loop repeat (- (cdr pa) 1) collect (intern (format nil "?N~D" (incf *ch19-new-variables*))))))
+	  (dolist (args (ch19-product (append old new) (cdr pa)))
+	    (let ((used (remove-if-not #'(lambda (v) (member v new)) args)))
+	      (when (and (< (length used) (cdr pa))
+			 (equal (remove-duplicates used :from-end t)
+				(subseq new 0 (length (remove-duplicates used))))
+			 (not (member (cons (car pa) args) (rest clause) :test #'equal)))
+		(push (cons (car pa) args) literals))))))
+      (nreverse literals))))
+
+(defun ch19-product (items n)
+  "The lists of N ITEMS, in the order of itertools.product."
+  (if (= n 0) (list nil)
+    (loop for x in items nconc (mapcar #'(lambda (rest) (cons x rest)) (ch19-product items (- n 1))))))
+
+(defun ch19-answer-gain (literal positive negative background)
+  "The gain of aima-python: -1 when no example is extended, and the
+  probability of the positives inside the logarithm plus 1e-12."
+  (let* ((p0 (length positive)) (n0 (length negative))
+	 (p1 (length (extend-examples positive literal background)))
+	 (n1 (length (extend-examples negative literal background)))
+	 (covered (count-if #'(lambda (e) (extend-example e literal background)) positive)))
+    (if (or (zerop (+ p0 n0)) (zerop (+ p1 n1)))
+	-1
+      (* covered (- (log (+ (/ p1 (float (+ p1 n1) 1d0)) 1d-12) 2) (log (/ p0 (float (+ p0 n0) 1d0)) 2))))))
+
+(defun ch19-answer-foil (positive negative target background)
+  "The clauses FOIL learns, as in aima-python."
+  (let ((clauses nil))
+    (loop while positive
+	  do (let ((clause (list target)) (pos positive) (neg negative))
+	       (loop while neg
+		     do (let* ((candidates (ch19-answer-literals clause background))
+			       (best (first candidates))
+			       (best-gain (ch19-answer-gain best pos neg background)))
+			  (dolist (l (rest candidates))
+			    (let ((g (ch19-answer-gain l pos neg background)))
+			      (when (> g best-gain) (setf best l best-gain g))))
+			  (setf clause (append clause (list best))
+				pos (extend-examples pos best background)
+				neg (extend-examples neg best background))))
+	       (let ((covered (remove-if-not #'(lambda (e) (some #'(lambda (x) (subsetp e x :test #'equal)) pos))
+					     positive)))
+		 (when (null covered) (return))
+		 (dolist (e covered) (push (foil-substitute target e) background))
+		 (setf positive (set-difference positive covered :test #'equal))
+		 (push clause clauses))))
+    (reverse clauses)))
+
+(defun ch19-rename-new (body)
+  "BODY with the variables other than ?x and ?y renamed ?z, ?w, ?u in order."
+  (let ((names nil))
+    (mapcar #'(lambda (l)
+		(cons (first l)
+		      (mapcar #'(lambda (v)
+				  (if (member v '(?x ?y)) v
+				    (or (cdr (assoc v names))
+					(cdar (push (cons v (nth (length names) '(?z ?w ?u))) names)))))
+			      (rest l))))
+	    body)))
+
 (deftest exercises-ch19
   "Test the exercises of chapter 19"
 
@@ -167,4 +272,35 @@
   "y) the body of the first clause"
   ((list (length (ch19-people)) (length ch19-positive) (first ch19-clauses))
    '(10 20 ((ancestor ?x ?y) (parent ?x ?y))))
+  "The family of the community answer: 10 people, 20 positive and 80"
+  "negative pairs; the gains of Parent(x, y), 27.86, and Parent(x, z); in"
+  "the second clause the tie at 7.00 of four literals, and after Parent(x,"
+  "z) the gains of Parent(z, y) and Parent(z, w); and the clauses FOIL learns"
+  "when the covered examples become Ancestor facts"
+  ((multiple-value-bind (people positive negative) (ch19-answer-examples)
+     (let* ((parents (mapcar #'(lambda (p) (cons 'parent p)) *ch19-parents*))
+	    (with-ancestors (append (remove-if-not #'(lambda (f) (member (rest f) *ch19-parents* :test #'equal))
+						   (ch19-closure parents))
+				    parents))
+	    (grand (remove-if #'(lambda (e) (member (list (cdr (assoc '?x e)) (cdr (assoc '?y e)))
+						    *ch19-parents* :test #'equal))
+			      positive))
+	    (extended (list (extend-examples grand '(parent ?x ?z) with-ancestors)
+			    (extend-examples negative '(parent ?x ?z) with-ancestors))))
+       (list (list (length people) (length positive) (length negative))
+	     (foil-gain '(parent ?x ?y) positive negative parents)
+	     (foil-gain '(parent ?x ?z) positive negative parents)
+	     (mapcar #'(lambda (l) (foil-gain l grand negative with-ancestors))
+		     '((parent ?x ?z) (parent ?z ?y) (ancestor ?x ?z) (ancestor ?z ?y)))
+	     (foil-gain '(parent ?z ?y) (first extended) (second extended) with-ancestors)
+	     (foil-gain '(parent ?z ?w) (first extended) (second extended) with-ancestors)
+	     (mapcar #'(lambda (c) (ch19-rename-new (rest c)))
+		     (subseq (ch19-answer-foil positive negative '(ancestor ?x ?y) parents) 0 2)))))
+   (and (equal (first *) '(10 20 80))
+	(approximately-equal (second *) (* 12 (- (log 0.2d0 2))) 1d-4)
+	(approximately-equal (third *) 14.7393 1d-3)
+	(every #'(lambda (g) (approximately-equal g 6.9963 1d-3)) (fourth *))
+	(approximately-equal (fifth *) (* 8 (log 6d0 2)) 1d-4)
+	(approximately-equal (sixth *) (* 16 (- (log 6d0 2) 1)) 1d-4)
+	(equal (seventh *) '(((parent ?x ?y)) ((ancestor ?x ?z) (ancestor ?z ?w) (ancestor ?u ?y))))))
   )
