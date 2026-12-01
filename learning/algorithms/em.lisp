@@ -90,7 +90,10 @@
   parameter to its normalized expected count: the prior to gamma_0,
   T[i][j] to sum_t xi_t(i, j) / sum_t gamma_t(i), and P(e | i) to the
   sum of gamma_t(i) over the times t of evidence e over the sum over all
-  times.  Returns the new HMM."
+  times.  Returns the new HMM; with no evidence there is nothing to count,
+  and HMM is returned as it is."
+  (when (null ev)
+    (return-from baum-welch hmm))
   (let ((n (length (hmm-prior hmm)))
         (big-t (length ev))
         (evidence-values (mapcar #'car (hmm-sensor hmm))))
