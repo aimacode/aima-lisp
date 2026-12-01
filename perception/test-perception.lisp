@@ -46,4 +46,15 @@
         :cell-size 4)
    (approximately-equal * (loop for k from 0 below 36 collect (if (= (mod k 9) 4) 0.5 0))
                         1e-6))
+    "Edge cases: a constant image has no edges, a 1 x 1 image none either,"
+  "one region is the mean intensity, and the whole map pooled to 1 x 1 is"
+  "its maximum."
+  ((edge-pixels (gradient-edge-detector (image-from-rows '((7 7 7) (7 7 7)))) 0) nil)
+  ((image-rows (laplacian-edge-detector (image-from-rows '((7 7 7) (7 7 7)))))
+   '((0 0 0) (0 0 0)))
+  ((image-rows (gradient-edge-detector (image-from-rows '((5))))) '((0.0)))
+  ((multiple-value-list (group-contour-detection (image-from-rows '((1 2) (3 6))) 1))
+   (destructuring-bind (regions centers) *
+     (and (equal (image-rows regions) '((0 0) (0 0))) (equal centers '(3)))))
+  ((pool-roi feature-map '(0 0 1 1) 1 1) '((15)))
   )
