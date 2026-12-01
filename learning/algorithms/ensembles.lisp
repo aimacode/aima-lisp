@@ -75,11 +75,13 @@
 
 (defstruct boosted-hypothesis hypotheses weights predict goal)
 
-(defun adaboost (problem learner predict K)
+(defun adaboost (problem learner predict K &key (epsilon 1e-6))
   "Boost the weak LEARNER, a function of the examples, their weights, the
   attributes and the goal that returns a hypothesis whose performance
-  element is PREDICT, for K rounds.  The result is a weighted-majority
-  hypothesis, whose performance element is BOOSTED-PREDICT."
+  element is PREDICT, for K rounds, or until a hypothesis has error above
+  1/2.  The result is a weighted-majority hypothesis, whose performance
+  element is BOOSTED-PREDICT.  The error is kept within EPSILON of 0 and 1,
+  so that a perfect hypothesis gets a large but finite weight."
   (let* ((examples (learning-problem-examples problem))
          (attributes (learning-problem-attributes problem))
          (goal (first (learning-problem-goals problem)))
@@ -91,9 +93,9 @@
                     (err (weighted-error h predict examples w goal)))
                (when (> err 0.5) (return))
                (push h hs)
-               (when (zerop err)          ; a perfect hypothesis outvotes the others
-                 (push most-positive-single-float zs)
-                 (return))
+               ;; error <- min(error, 1 - eps) [Fig. 19.25]; eps is there to
+               ;; avoid a division by zero, so it bounds the error from below
+               (setf err (max epsilon (min err (- 1 epsilon))))
                (let ((delta (/ err (- 1 err))))
                  (setf w (normalize-vector
                           (mapcar #'(lambda (e wj)

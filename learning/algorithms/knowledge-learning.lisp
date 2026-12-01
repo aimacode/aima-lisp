@@ -125,8 +125,11 @@
           (setf (gethash key table) class))))))
 
 (defun minimal-consistent-det (examples attribute-names goal)
-  "A smallest set of attributes that determines the goal on EXAMPLES."
+  "A smallest set of attributes that determines the goal on EXAMPLES (nil
+  when the goal is the same on all of them), or :FAIL if not even all the
+  attributes do, i.e., two examples agree on them and differ on the goal."
   (loop for i from 0 to (length attribute-names)
         do (dolist (subset (subsets-of-size attribute-names i))
              (when (consistent-determination? subset examples goal)
-               (return-from minimal-consistent-det subset)))))
+               (return-from minimal-consistent-det subset))))
+  :fail)

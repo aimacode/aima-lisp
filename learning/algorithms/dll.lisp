@@ -4,6 +4,9 @@
 ;;; of the form ((a1 . v1) (a2 . v2) ... (an . vn)).
 ;;; The last element is the test (0).
 ;;; only works for purely boolean attributes.
+;;; When no test of size at most k picks out a subset with a uniform
+;;; classification, the result is :FAIL [Fig. 19.11] (the 1995 code
+;;; signalled the error "Cannot find a consistent decision list").
 
 (defun decision-list-learning (k problem)
  (dll k (learning-problem-examples problem)
@@ -16,9 +19,10 @@
     (multiple-value-bind (test subset)
         (select-test k examples attributes goal)
       (if test
-	  (cons test
-		(dll k (set-difference examples subset :test #'eq) attributes goal))
-	(error "Cannot find a consistent decision list")))))
+	  (let ((rest (dll k (set-difference examples subset :test #'eq)
+			   attributes goal)))
+	    (if (eq rest :fail) :fail (cons test rest)))
+	:fail))))
 
 ;;; select-test finds a test of size at most k that picks out a set of
 ;;; examples with uniform classification. Returns test and subset.
