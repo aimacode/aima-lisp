@@ -140,6 +140,39 @@
     (("CPU" . 2.0) ("price" . 300))
     (("CPU" . 3.2) ("price" . 700))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch12-longest-game ()
+  "Over every order of play and every deal, the latest turn at which some
+  player knows his hand, the others having said they do not."
+  (let ((longest 0))
+    (dolist (order '((0 1 2) (0 2 1) (1 0 2) (1 2 0) (2 0 1) (2 1 0)) longest)
+      (dolist (deal (ch12-deals))
+	(let ((worlds (ch12-deals)) (turn 0))
+	  (loop until (ch12-knows-p (nth (mod turn 3) order) deal worlds)
+		do (setf worlds (ch12-announce-dont-know (nth (mod turn 3) order)
+							 worlds))
+		   (incf turn))
+	  (setf longest (max longest (+ turn 1))))))))
+
+;;; Exercise 12.15: intervals as pairs of dates written yyyymmdd.
+
+(defparameter *ch12-intervals*
+  '((LK 19170529 19631122) (IK 19170529 19190529) (PK 19610120 19631122)
+    (LJ 19080827 19730122) (PJ 19631122 19690120) (LO 19610804 20261201)))
+
+(defun ch12-allen-relation (i j)
+  "The relation of Allen's interval algebra from I to J, by their dates."
+  (destructuring-bind (bi ei) (rest (assoc i *ch12-intervals*))
+    (destructuring-bind (bj ej) (rest (assoc j *ch12-intervals*))
+      (cond ((< ei bj) 'Before)
+	    ((= ei bj) 'Meet)
+	    ((and (= bi bj) (= ei ej)) 'Equals)
+	    ((and (= bi bj) (< ei ej)) 'Starts)
+	    ((and (= ei ej) (> bi bj)) 'Finishes)
+	    ((and (< bj bi) (< ei ej)) 'During)
+	    ((< bi bj ei ej) 'Overlap)))))
+
 (deftest exercises-ch12
   "Test the exercises of chapter 12"
 
@@ -159,6 +192,16 @@
    (<= * 20))
   "No route of a single road:"
   ((ask-pattern (ch12-route-kb) '(Path Arad Bucharest $p (S Zero)) '$p) nil)
+  "As in the community answer: the roads out of Arad, a path the query"
+  "returns, and a range of 1000 miles"
+  ((third (assoc 'Arad *romania-map*))
+   (null (set-exclusive-or * '((Zerind . 75) (Sibiu . 140) (Timisoara . 118))
+			   :test #'equal)))
+  ((ask (ch12-route-kb) '(Path Arad Bucharest
+			  (Cons Arad (Cons Sibiu (Cons Fagaras (Cons Bucharest Empty))))
+			  (S (S (S Zero)))))
+   t)
+  ((list (/ 20 0.02d0) (+ 140 80 97 101)) (and (= (first *) 1000) (>= 1000 (second *))))
 
   ;; 12-Knowledge-Representation/ex_22
   "ch12-ex22: possible worlds tell what Carlos can truthfully announce"
@@ -184,6 +227,10 @@
   ((ch12-game-consistent-p '(2 0 1) '("KK" "AK")) t)
   "Game 3: Alice, Carlos, Bob and Alice again do not know; both hold AK"
   ((ch12-game-consistent-p '(0 2 1 0) '("AK" "AK")) t)
+  "As in the community answer: 19 deals, and in every order of play"
+  "someone knows his hand at the latest on the 5th turn"
+  ((length (ch12-deals)) 19)
+  ((ch12-longest-game) 5)
 
   ;; 12-Knowledge-Representation/ex_29
   "ch12-ex29: parse a product description and select the offers"
@@ -199,4 +246,46 @@
    (equal * (list (first *ch12-offers*))))
   ((multiple-value-list (ch12-parse-description "laptop with webcam, RAM = 16 GB"))
    '("laptop" (("webcam" nil nil) ("RAM" "=" 16))))
+  "As in the community answer: only the first computer, and a modifier may"
+  "be a bare attribute"
+  ((multiple-value-list (ch12-parse-description "computer with CPU"))
+   '("computer" (("CPU" nil nil))))
+
+  ;; 12-Knowledge-Representation/ex_15
+  "ch12-ex15: as in the community answer, Allen's relations between the six"
+  "intervals, from their dates"
+  ((mapcar #'(lambda (r) (ch12-allen-relation (second r) (third r)))
+	   '((Starts IK LK) (Finishes PK LK) (During LK LJ) (Meet LK PJ)
+	     (Overlap LK LO) (Before IK PK) (During IK LJ) (Before IK PJ)
+	     (Before IK LO) (During PK LJ) (Meet PK PJ) (Overlap PK LO)
+	     (During PJ LJ) (Overlap LJ LO) (During PJ LO)))
+   '(Starts Finishes During Meet Overlap Before During Before Before During
+     Meet Overlap During Overlap During))
+
+  ;; 12-Knowledge-Representation/ex_28
+  "ch12-ex28: as in the community answer, compatibility through interfaces,"
+  "conflicts and replacements"
+  ((setq ch12-shop (make-horn-kb)))
+  ((progn
+     (dolist (s '((=> (and (Accepts $x $k $i) (Provides $y $k $i)) (Compatible $y $x))
+		  (=> (and (InOrder $o $x) (InOrder $o $y) (Accepts $x $k $j)
+			   (Provides $y $k $i) (Different $i $j))
+		      (Conflict $o $y $x))
+		  (=> (and (Conflict $o $y $x) (Provides $y $k $i) (Accepts $x $k $j)
+			   (Provides $z $k $j))
+		      (Replacement $o $y $z))
+		  (Accepts CamA Battery BT40) (Accepts CamA Card SD)
+		  (Accepts CamB Battery BT60) (Accepts CamB Card CFexpress)
+		  (Provides Bat1 Battery BT40) (Provides Bat2 Battery BT60)
+		  (Provides Card1 Card SD) (Provides Card2 Card CFexpress)
+		  (Different BT40 BT60) (Different BT60 BT40) (Different SD CFexpress)
+		  (Different CFexpress SD) (InOrder O1 CamA) (InOrder O1 Bat2)))
+       (tell ch12-shop s))
+     (mapcar #'(lambda (query)
+		 (remove-duplicates (ask-patterns ch12-shop (first query) (second query))))
+	     '(((Compatible $y CamA) $y) ((Conflict O1 $y $x) $y)
+	       ((Replacement O1 Bat2 $z) $z))))
+   (every #'(lambda (found expected) (null (set-exclusive-or found expected)))
+	  * '((Bat1 Card1) (Bat2) (Bat1))))
   )
+
