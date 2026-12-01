@@ -317,6 +317,82 @@
 		      nconc (loop for x in (ch18-all-inputs 2)
 				  collect (append x (list (mod (sum x) 2)))))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch18-round (x digits)
+  (/ (round (* x (expt 10 digits))) (expt 10 digits)))
+
+(defun ch18-attribute (name problem)
+  (find name (learning-problem-attributes problem) :key #'attribute-name))
+
+(defun ch18-perceptron (xs ys &key (epochs 1000) weights (rate 1) strict)
+  "The perceptron rule of the community answers, with a hard threshold
+  (output 1 when w.x >= 0, or w.x > 0 if STRICT); each of XS starts with the
+  bias input 1.  Return the weights and the training accuracy after each
+  epoch, stopping after the first epoch with no error."
+  (let ((w (or (copy-list weights) (make-list (length (first xs)) :initial-element 0)))
+	(history nil))
+    (flet ((out (x) (let ((s (loop for wi in w for xi in x sum (* wi xi))))
+		      (if (if strict (> s 0) (>= s 0)) 1 0))))
+      (loop repeat epochs
+	    do (loop for x in xs for y in ys
+		     do (let ((err (- y (out x))))
+			  (setf w (mapcar #'(lambda (wi xi) (+ wi (* rate err xi))) w x))))
+	       (push (/ (loop for x in xs for y in ys count (= (out x) y)) (length xs)) history)
+	    until (= (first history) 1)))
+    (values w (reverse history))))
+
+(defun ch18-separable-p (xs ys)
+  "Does the perceptron rule find weights that separate XS (bias first) by
+  YS within 1000 epochs?  For these few small examples it does exactly when
+  they are linearly separable."
+  (= 1 (car (last (nth-value 1 (ch18-perceptron xs ys :epochs 1000))))))
+
+(defun ch18-examples-to-contradiction (n)
+  "The least m such that m random examples of a random function of N
+  Boolean inputs, with independent random labels, contain a contradiction
+  with probability at least 1/2."
+  (let ((size (expt 2 n)) (dist (list (cons 0 1d0))) (m 0))
+    (loop while (< (- 1 (reduce #'+ dist :key #'cdr)) 0.5)
+	  do (let ((new nil))
+	       (loop for (k . p) in dist
+		     do (flet ((add (key q)
+				 (let ((entry (assoc key new)))
+				   (if entry (incf (cdr entry) q) (push (cons key q) new)))))
+			  (add (+ k 1) (* p (/ (- size k) size)))
+			  (add k (* p (/ k size) 1/2))))
+	       (setf dist new)
+	       (incf m)))
+    m))
+
+(defun ch18-weighted-gain (attribute examples goal)
+  "The information gain of ATTRIBUTE when an example without its value
+  counts in every branch, weighted by the frequency of the value among the
+  examples that have it."
+  (let* ((known (remove-if-not #'(lambda (e) (attribute-value attribute e)) examples))
+	 (classes (attribute-values goal))
+	 (n (length examples)))
+    (flet ((info (counts)
+	     (let ((total (reduce #'+ counts)))
+	       (- (loop for c in counts
+			sum (if (zerop c) 0 (* (/ c total) (log (/ c total) 2))))))))
+      (- (info (mapcar #'(lambda (c) (count c examples :key #'(lambda (e) (attribute-value goal e))))
+		       classes))
+	 (loop for v in (attribute-values attribute)
+	       sum (let ((counts
+			  (mapcar #'(lambda (c)
+				      (loop for e in examples
+					    when (eql (attribute-value goal e) c)
+					      sum (let ((x (attribute-value attribute e)))
+						    (if x
+							(if (eql x v) 1 0)
+						      (/ (count v known :key #'(lambda (k) (attribute-value attribute k)))
+							 (length known))))))
+				  classes)))
+		     (if (zerop (reduce #'+ counts))
+			 0
+		       (* (/ (reduce #'+ counts) n) (info counts)))))))))
+
 (deftest exercises-ch18
   "Test the exercises of chapter 18"
 
@@ -335,11 +411,27 @@
 			     '(y 0 1))))
    1)
 
+  "As in the community answer: the gains at the root and at the node"
+  "A2 = 1, and y = A1 and A2"
+  ((let ((examples (learning-problem-examples *ch18-ex8*)))
+     (list (mapcar #'(lambda (a) (ch18-round (ch18-gain a examples '(y 0 1)) 3))
+		   (learning-problem-attributes *ch18-ex8*))
+	   (let ((below (remove-if-not #'(lambda (e) (eql (attribute-value '(a2 0 1) e) 1)) examples)))
+	     (mapcar #'(lambda (a) (ch18-round (ch18-gain a below '(y 0 1)) 3)) '((a1 0 1) (a3 0 1))))))
+   '((171/1000 420/1000 20/1000) (918/1000 252/1000)))
+
   ;; 18-Learning-From-Examples/ex_10
   "ch18-ex10: three-input XOR needs a full tree of depth 3 and 8 leaves"
   ((setq ch18-tree (decision-tree-learning *ch18-xor3*)))
   ((ch18-consistent-p *ch18-xor3* ch18-tree #'dtpredict) t)
   ((list (ch18-tree-depth ch18-tree) (ch18-tree-leaves ch18-tree)) '(3 8))
+
+  "As in the community answer: 7 tests in the tree, 5 once the equal"
+  "subtrees are merged into a graph"
+  ((labels ((forks (tree) (if (atom tree) nil
+			    (cons tree (loop for branch in (cdr tree) append (forks (cdr branch)))))))
+     (list (length (forks ch18-tree)) (length (remove-duplicates (forks ch18-tree) :test #'equal))))
+   '(7 5))
 
   ;; 18-Learning-From-Examples/ex_14
   "ch18-ex14: leave-one-out of the plurality learner is always wrong"
@@ -354,17 +446,74 @@
 		     #'(lambda (h e) (declare (ignore e)) (list h)) '((y 0 1)))
    (= * 1))
 
+  "As in the community answer: on each training set of 199 examples the"
+  "majority is right 100 times, so the training error is 99/199"
+  ((error-rate (ch18-plurality-learner nil (rest *ch18-balanced*))
+	       #'(lambda (h e) (declare (ignore e)) (list h))
+	       (rest *ch18-balanced*) '((y 0 1)))
+   99/199)
+
   ;; 18-Learning-From-Examples/ex_16
   "ch18-ex16: the decision list is consistent with the eight examples"
   ((setq ch18-dl (decision-list-learning 4 *ch18-ex16*)))
   ((ch18-consistent-p *ch18-ex16* ch18-dl #'dlpredict) t)
   ((every #'(lambda (test) (<= (length (cdr test)) 4)) ch18-dl) t)
 
+  "As in the community answer: the decision list built with the"
+  "tie-breaking rules of the exercise (the smallest consistent test, then"
+  "the one covering most examples, then the lower attributes and values)"
+  ((let ((rows '((1 0 0 0 1) (1 0 1 1 1) (0 1 0 0 1) (0 1 1 0 0)
+		 (1 1 0 1 1) (0 1 0 1 0) (0 0 1 1 1) (0 0 1 0 0)))
+	 (rules nil))
+     (loop while rows
+	   do (block found
+		(loop for size from 1 to 4
+		      do (let ((best nil))
+			   (dolist (attrs (ch06-subsets '(0 1 2 3) size))
+			     (dolist (vals (ch08-tuples '(0 1) size))
+			       (let ((matched (remove-if-not #'(lambda (r) (every #'(lambda (a v) (= (nth a r) v))
+										 attrs vals))
+							     rows)))
+				 (when (and matched
+					    (= 1 (length (remove-duplicates (mapcar #'(lambda (r) (nth 4 r)) matched)))))
+				   (let ((key (list (- (length matched)) attrs vals)))
+				     (when (or (null best)
+					       (let ((k1 key) (k2 (first best)))
+						 (or (< (first k1) (first k2))
+						     (and (= (first k1) (first k2))
+							  (or (string< (prin1-to-string (second k1)) (prin1-to-string (second k2)))
+							      (and (equal (second k1) (second k2))
+								   (string< (prin1-to-string (third k1))
+									    (prin1-to-string (third k2)))))))))
+				       (setf best (list key (mapcar #'list attrs vals) matched))))))))
+			   (when best
+			     (push (list (second best) (nth 4 (first (third best)))) rules)
+			     (setf rows (set-difference rows (third best) :test #'eq))
+			     (return-from found))))))
+     (reverse rules))
+   '((((0 1)) 1) (((2 1) (3 0)) 0) (((1 0)) 1) (((3 0)) 1) (((0 0)) 0)))
+
   ;; 18-Learning-From-Examples/ex_21
   "ch18-ex21: a perceptron on (x, y, x^2, y^2) separates an off-centre circle"
   ((progn (setf *random-state* (ch18-seeded-state 21))
 	  (ch18-perceptron-accuracy (ch18-circle-problem)))
    1.0)
+
+  "As in the community answer: a = 1, b = -0.5, r = 1.5 give w = (a^2 +"
+  "b^2 - r^2, -2a, -2b, 1, 1), and the expanded ellipse with the x1 x2"
+  "weight 0.8, on a grid of points away from the curves"
+  ((loop for i from -30 to 30
+	 always (loop for j from -30 to 30
+		      always (let* ((x1 (/ i 10)) (x2 (/ j 10))
+				    (circle (- (+ (square (- x1 1)) (square (+ x2 1/2))) 9/4))
+				    (ellipse (- (+ (* 1/2 (square (- x1 1/2))) (* 2 (square (- x2 1/5)))
+						   (* 4/5 x1 x2))
+						2)))
+			       (and (= (+ -1 (* -2 x1) x2 (* x1 x1) (* x2 x2)) circle)
+				    (= (+ -1795/1000 (* -1/2 x1) (* -4/5 x2) (* 1/2 x1 x1) (* 2 x2 x2)
+					  (* 4/5 x1 x2))
+				       ellipse)))))
+   t)
 
   ;; 18-Learning-From-Examples/ex_22
   "ch18-ex22: XOR mapped to (x1, x1 x2) is linearly separable by an SVM"
@@ -397,6 +546,19 @@
 		    (< (abs (- (/ wrong trials) tail)) 0.015))))
    t)
 
+  "As in the community answer (for even K a tie is broken by a fair coin)"
+  ((loop for k in '(5 10 20)
+	 collect (loop for eps in '(1/10 1/5 2/5)
+		       collect (ch18-round (+ (loop for i from 0 to k when (> (* 2 i) k)
+						    sum (* (ch18-binomial k i) (expt eps i) (expt (- 1 eps) (- k i))))
+					      (if (evenp k)
+						  (* 1/2 (ch18-binomial k (/ k 2)) (expt eps (/ k 2))
+						     (expt (- 1 eps) (/ k 2)))
+						0))
+					   6)))
+   '((856/100000 5792/100000 31744/100000) (891/1000000 19581/1000000 266568/1000000)
+     (4/1000000 1579/1000000 186092/1000000)))
+
   ;; 18-Learning-From-Examples/ex_24
   "ch18-ex24: a two-layer threshold network computes XOR; back-propagation"
   "learns it from one of a few seeds"
@@ -418,11 +580,28 @@
 			  (learning-problem-examples p))))
    t)
 
+  "As in the community answer: the hidden units compute OR and AND"
+  ((loop for (a b) in '((0 0) (0 1) (1 0) (1 1))
+	 always (equal (ch18-layer-output '((0.5 1 1) (1.5 1 1)) (list a b) #'ch18-step)
+		       (list (logior a b) (logand a b))))
+   t)
+
   ;; 18-Learning-From-Examples/ex_25
   "ch18-ex25: a perceptron never classifies all of four-input parity"
   ((let ((net (list (list (ch18-unit (make-list 5 :initial-element 0.1) #'ch18-step)))))
      (loop repeat 200 never (ch18-perceptron-epoch net *ch18-parity4*)))
    t)
+
+  "As in the community answer, with the threshold rule w.x >= 0 and the"
+  "weights 0.1: from the second epoch on the weights come back to the same"
+  "vector, right on half of the examples"
+  ((let ((xs (mapcar #'(lambda (bits) (cons 1 bits)) (ch18-all-inputs 4))))
+     (multiple-value-bind (w history)
+	 (ch18-perceptron xs (mapcar #'(lambda (x) (mod (sum (rest x)) 2)) xs)
+			  :epochs 500 :weights '(0.1d0 0.1d0 0.1d0 0.1d0 0.1d0))
+       (list (length history) (remove-duplicates history) w)))
+   (and (= (first *) 500) (equal (second *) '(1/2))
+	(approximately-equal (third *) '(0.1 -0.9 0.1 0.1 0.1) 1e-9)))
 
   ;; 18-Learning-From-Examples/ex_27
   "ch18-ex27: the tree is consistent, and the perceptron is exact iff the"
@@ -435,6 +614,24 @@
   ((list (= 1 (ch18-perceptron-accuracy *xor-boolean-problem*))
 	 (ch18-svm-separates-p *xor-boolean-problem*))
    '(nil nil))
+
+  "As in the community answer: output 1 when w.x > 0 and zero initial"
+  "weights: 3 epochs with rate 1 and 9 with rate 0.1, the last one"
+  "error-free; and the gains at the root"
+  ((let* ((rows (ch18-columns->rows '((1 1 1 1 1 1 1 0 0 0 0 0 0 0) (0 0 0 1 1 0 0 1 1 0 1 0 1 1)
+				      (1 1 1 0 1 0 0 1 1 0 0 0 1 1) (0 1 0 0 1 0 0 1 0 1 1 1 0 1)
+				      (0 0 1 1 0 1 1 0 1 1 0 0 1 0) (0 0 0 1 0 1 0 1 1 0 1 1 1 0)
+				      (1 1 1 1 1 1 0 1 0 0 0 0 0 0))))
+	  (xs (mapcar #'(lambda (r) (cons 1 (butlast r))) rows))
+	  (ys (mapcar #'(lambda (r) (car (last r))) rows)))
+     (list (multiple-value-list (ch18-perceptron xs ys :strict t))
+	   (multiple-value-list (ch18-perceptron xs ys :strict t :rate 1/10))))
+   (and (equal (first (first *)) '(0 2 0 1 -1 -2 1)) (= (length (second (first *))) 3)
+	(equal (first (second *)) '(-1/10 2/5 0 1/5 -1/10 -3/10 1/10))
+	(= (length (second (second *))) 9)))
+  ((mapcar #'(lambda (a) (ch18-round (ch18-gain a (learning-problem-examples *ch18-ex27*) '(tt 0 1)) 3))
+	   (learning-problem-attributes *ch18-ex27*))
+   '(408/1000 15/1000 61/1000 15/1000 15/1000 15/1000))
 
   ;; 18-Learning-From-Examples/ex_29
   "ch18-ex29: two layers of linear units equal one layer with the product matrix"
@@ -461,6 +658,11 @@
 				       (network-output x single) 1e-4)))
    t)
 
+  "As in the community answer: n = 10 inputs and outputs and h = 2 hidden"
+  "units need 2 n h = 40 weights (without biases) against the 100 of the"
+  "matrix, of rank at most 2"
+  ((list (+ (* 10 2) (* 2 10)) (* 10 10)) '(40 100))
+
   ;; 18-Learning-From-Examples/ex_30
   "ch18-ex30: the forward pass equals the matrix computation"
   ((progn
@@ -477,6 +679,13 @@
 		   1e-9)))
    t)
 
+  "As in the community answer: the output 0.5941 for the input (1, 1), and"
+  "0.5 for (1, 0)"
+  ((flet ((out (x1 x2)
+	    (sigmoid (- (sigmoid (+ x1 x2)) (sigmoid (- x1 x2))))))
+     (list (out 1 1) (out 1 0)))
+   (and (approximately-equal (first *) 0.5941 1e-4) (= (second *) 0.5)))
+
   ;; 18-Learning-From-Examples/ex_31
   "ch18-ex31: 80 positive and 20 negative labels of one input give output 0.8"
   ((let* ((*random-state* (ch18-seeded-state 31))
@@ -488,6 +697,12 @@
 	  (net (nn-learning p (make-connected-nn '(1 1)) #'backprop-update :limit 300)))
      (first (network-output '(1) net)))
    (< (abs (- * 0.8)) 0.05))
+
+  "As in the community answer: E(o) = 80 (1 - o)^2 + 20 o^2 has its"
+  "minimum at o = 0.8"
+  ((the-biggest #'(lambda (o) (- (+ (* 80 (square (- 1 o))) (* 20 o o))))
+		(loop for i from 0 to 1000 collect (/ i 1000)))
+   4/5)
 
   ;; 18-Learning-From-Examples/ex_32
   "ch18-ex32: cross-validation picks the hidden-layer size of least error"
@@ -524,6 +739,17 @@
    t)
   ((ch18-perceptron-accuracy *xor-boolean-problem*) (< * 1))
 
+  "As in the community answer: 4 non-coplanar points in space are always"
+  "separable, while the bipyramid with the apexes positive and the middle"
+  "triangle negative is not, nor a point inside the triangle of three"
+  "others with a different label"
+  ((list (every #'(lambda (labels)
+		    (ch18-separable-p '((1 0 0 0) (1 1 0 0) (1 0 1 0) (1 0 0 1)) labels))
+		(ch18-all-inputs 4))
+	 (ch18-separable-p '((1 0 0 1) (1 0 0 -1) (1 1 0 0) (1 -1 1 0) (1 -1 -1 0)) '(1 1 0 0 0))
+	 (ch18-separable-p '((1 0 0) (1 3 0) (1 0 3) (1 1 1)) '(0 0 0 1)))
+   '(t nil nil))
+
   ;; 18-Learning-From-Examples/ex_9
   "ch18-ex09: the greedy tree has more tests than the smallest consistent tree"
   ((setq ch18-tree (decision-tree-learning *ch18-ex9*)))
@@ -532,6 +758,16 @@
 	 (ch18-minimal-forks (learning-problem-examples *ch18-ex9*)
 			     (learning-problem-attributes *ch18-ex9*) '(y 0 1)))
    (> (first *) (second *)))
+
+  "As in the community answer: y = A1 xor A2 with A3 agreeing with y on 6"
+  "of the 8 examples: the gains (0, 0, 0.1887), and 3 tests (A1, then A2)"
+  "in the smallest tree"
+  ((let ((p (ch18-problem '(a1 a2 a3) 'y '((0 1 1 1) (0 1 1 1) (1 0 1 1) (1 0 0 1)
+					  (0 0 0 0) (0 0 0 0) (1 1 0 0) (1 1 1 0)))))
+     (list (mapcar #'(lambda (a) (ch18-round (ch18-gain a (learning-problem-examples p) '(y 0 1)) 4))
+		   (learning-problem-attributes p))
+	   (ch18-minimal-forks (learning-problem-examples p) (learning-problem-attributes p) '(y 0 1))))
+   '((0 0 1887/10000) 3))
 
   ;; 18-Learning-From-Examples/ex_11
   "ch18-ex11: on XOR, chi-squared pruning removes the split top-down only"
@@ -545,6 +781,17 @@
 				   (learning-problem-attributes *ch18-xor2*) '(y 0 1) nil)))
   ((ch18-tree-depth ch18-tree) 2)
   ((ch18-consistent-p *ch18-xor2* ch18-tree #'dtpredict) t)
+
+  "As in the community answer: Delta = 0 at the root, Delta = 20 at each"
+  "node below it"
+  ((let ((examples (learning-problem-examples *ch18-xor2*)))
+     (list (ch18-chi-squared '(a 0 1) examples '(y 0 1)) (ch18-chi-squared '(b 0 1) examples '(y 0 1))
+	   (loop for v in '(0 1)
+		 collect (ch18-chi-squared '(b 0 1)
+					   (remove-if-not #'(lambda (e) (eql (attribute-value '(a 0 1) e) v))
+							  examples)
+					   '(y 0 1)))))
+   '(0 0 (20 20)))
 
   ;; 18-Learning-From-Examples/ex_12
   "ch18-ex12: classification with missing values gives class weights summing to 1"
@@ -569,6 +816,20 @@
 		 ch18-restaurant))
    t)
 
+  "As in the community answer: X1 with Patrons missing is Yes with weight"
+  "4/12 (the Some branch), and the gain of Patrons with and without the"
+  "value of X1"
+  ((let* ((patrons (ch18-attribute 'patrons *restaurant-multivalued-problem*))
+	  (x1 (first ch18-restaurant))
+	  (damaged (cons (remove 'patrons x1 :key #'car) (rest ch18-restaurant))))
+     (list (ch18-classify-with-missing ch18-tree (remove 'patrons x1 :key #'car) ch18-restaurant
+				       '(willwait yes no))
+	   (ch18-gain patrons ch18-restaurant '(willwait yes no))
+	   (ch18-weighted-gain patrons damaged '(willwait yes no))))
+   (and (= (cdr (assoc 'yes (first *))) 1/3) (= (cdr (assoc 'no (first *))) 2/3)
+	(approximately-equal (second *) 0.5409 1e-4)
+	(approximately-equal (third *) 0.3989 1e-4)))
+
   ;; 18-Learning-From-Examples/ex_13
   "ch18-ex13: a unique identifier wins the root by gain, not by gain ratio"
   ((setq ch18-ids (loop for e in ch18-restaurant for i from 0
@@ -580,4 +841,104 @@
   ((attribute-name (the-biggest #'(lambda (a) (ch18-gain-ratio a ch18-ids '(willwait yes no)))
 				ch18-id-attributes))
    (not (eq * 'id)))
+  ((attribute-name (the-biggest #'(lambda (a) (ch18-gain-ratio a ch18-ids '(willwait yes no)))
+				ch18-id-attributes))
+   (not (eq * 'id)))
+  "As in the community answer: the ID has gain 1 but ratio 1/log2(12), and"
+  "Patrons has the ratio 0.3707"
+  ((list (ch18-gain-ratio (first ch18-id-attributes) ch18-ids '(willwait yes no))
+	 (ch18-gain-ratio (ch18-attribute 'patrons *restaurant-multivalued-problem*) ch18-ids
+			  '(willwait yes no)))
+   (and (approximately-equal (first *) (/ 1 (log 12 2)) 1e-6)
+	(approximately-equal (second *) 0.3707 1e-4)))
+
+  ;; 18-Learning-From-Examples/ex_15
+  "ch18-ex15: as in the community answer, the examples after which a"
+  "contradiction has probability 1/2, and the approximation sqrt(2^(n+2)"
+  "ln 2)"
+  ((mapcar #'ch18-examples-to-contradiction '(4 6 8 10 12 16 20))
+   '(8 14 28 54 108 427 1706))
+  ((mapcar #'(lambda (n) (ch18-round (sqrt (* (expt 2 (+ n 2)) (log 2d0))) 1)) '(4 6 8 10 12 16 20))
+   '(67/10 133/10 266/10 533/10 1066/10 4263/10 17051/10))
+
+  ;; 18-Learning-From-Examples/ex_5
+  "ch18-ex5: as in the community answer, A has gain 0, so the tree splits"
+  "on B or C and has 6 leaves, against 4 for the tree rooted at A"
+  ((let* ((p (ch18-problem '(a b c) 'f
+			   (loop repeat 4
+				 nconc (loop for (a b c) in (ch18-all-inputs 3)
+					     collect (list a b c (if (if (= a 1) (= b 1) (= c 1)) 1 0))))))
+	  (tree (decision-tree-learning p)))
+     (list (ch18-gain (ch18-attribute 'a p) (learning-problem-examples p) '(f 0 1))
+	   (attribute-name (car tree)) (ch18-tree-leaves tree) (ch18-consistent-p p tree #'dtpredict)))
+   (and (= (first *) 0) (member (second *) '(b c)) (= (third *) 6) (fourth *)))
+
+  ;; 18-Learning-From-Examples/ex_6
+  "ch18-ex6: as in the community answer, with p positive and n negative"
+  "examples the absolute error is least, min(p, n), at a leaf value 0 or 1,"
+  "and the squared error at p / (p + n), where it is pn / (p + n)"
+  ((every #'(lambda (pn)
+	      (destructuring-bind (p n) pn
+		(let ((grid (loop for i from 0 to 1000 collect (/ i 1000))))
+		  (and (= (loop for o in grid minimize (+ (* p (- 1 o)) (* n o))) (min p n))
+		       (= (the-biggest #'(lambda (o) (- (+ (* p (square (- 1 o))) (* n o o))))
+				       (cons (/ p (+ p n)) grid))
+			  (/ p (+ p n)))
+		       (= (+ (* p (square (- 1 (/ p (+ p n))))) (* n (square (/ p (+ p n)))))
+			  (/ (* p n) (+ p n)))))))
+	  '((3 1) (1 4) (2 2) (7 3)))
+   t)
+
+  ;; 18-Learning-From-Examples/ex_17
+  "ch18-ex17: as in the community answer, the tree of A or B has 3 leaves,"
+  "and the decision list of two rules (not A and not B: 0; else 1) agrees"
+  ((let ((p (ch18-problem '(a b) 'f '((0 0 0) (0 1 1) (1 0 1) (1 1 1)))))
+     (list (ch18-tree-leaves (decision-tree-learning p))
+	   (every #'(lambda (row) (= (if (and (= (first row) 0) (= (second row) 0)) 0 1) (third row)))
+		  '((0 0 0) (0 1 1) (1 0 1) (1 1 1)))))
+   '(3 t))
+
+  ;; 18-Learning-From-Examples/ex_19
+  "ch18-ex19: as in the community answer, the median 7 minimizes the"
+  "absolute loss, 102, and the mean is 143/7, about 20.43"
+  ((let ((ys '(7 6 8 4 7 11 100)))
+     (list (the-biggest #'(lambda (c) (- (sum ys #'(lambda (y) (abs (- y c)))))) (iota 121))
+	   (sum ys #'(lambda (y) (abs (- y 7)))) (sum ys) (ch18-round (/ (sum ys) 7) 2)))
+   '(7 102 143 2043/100))
+
+  ;; 18-Learning-From-Examples/ex_20
+  "ch18-ex20: the same with the median 8, as in the community answer"
+  ((let ((ys '(4 2 8 4 9 11 100)))
+     (list (the-biggest #'(lambda (c) (- (sum ys #'(lambda (y) (abs (- y c)))))) (iota 121))
+	   (sum ys #'(lambda (y) (abs (- y 8)))) (sum ys) (ch18-round (/ (sum ys) 7) 2)))
+   '(8 110 138 1971/100))
+
+  ;; 18-Learning-From-Examples/ex_26
+  "ch18-ex26: as in the community answer, 4, 14 and 104 of the Boolean"
+  "functions of 1, 2 and 3 inputs are linearly separable"
+  ((mapcar #'(lambda (n)
+	       (let ((xs (mapcar #'(lambda (bits) (cons 1 bits)) (ch18-all-inputs n))))
+		 (count-if #'(lambda (f) (ch18-separable-p xs f)) (ch18-all-inputs (expt 2 n)))))
+	   '(1 2 3))
+   '(4 14 104))
+
+  ;; 18-Learning-From-Examples/ex_28
+  "ch18-ex28: as in the community answer, d log p / dw_i = (1 - p) x_i and"
+  "d log (1 - p) / dw_i = -p x_i for p = g(w.x), checked numerically"
+  ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 1828))
+	  (loop repeat 20
+		always (let ((w (loop repeat 4 collect (- (random 2d0) 1)))
+			     (x (cons 1d0 (loop repeat 3 collect (- (random 2d0) 1))))
+			     (h 1d-6))
+			 (flet ((p (w) (/ 1 (+ 1 (exp (- (loop for wi in w for xi in x sum (* wi xi)))))))))
+			   (loop for i below 4
+				 always (let ((plus (copy-list w)) (minus (copy-list w)))
+					  (incf (nth i plus) h) (decf (nth i minus) h)
+					  (and (approximately-equal
+						(/ (- (log (p plus)) (log (p minus))) (* 2 h))
+						(* (- 1 (p w)) (nth i x)) 1d-5)
+					       (approximately-equal
+						(/ (- (log (- 1 (p plus))) (log (- 1 (p minus)))) (* 2 h))
+						(- (* (p w) (nth i x))) 1d-5))))))))
+   t)
   )
