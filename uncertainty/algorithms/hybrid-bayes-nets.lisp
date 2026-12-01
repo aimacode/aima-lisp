@@ -84,6 +84,8 @@
   evidence E by likelihood weighting [Figure 13.18]: the evidence weights
   each sample by its probability, or by its density for a continuous
   variable."
+  (unless (find query net :key #'hybrid-bn-node-variable)
+    (error "~A is not a variable of the network" query))
   (let ((weight-t 0) (weight-nil 0))
     (dotimes (j N)
       (let ((w 1) (event nil))
