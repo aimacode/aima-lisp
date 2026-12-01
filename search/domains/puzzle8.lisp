@@ -156,6 +156,21 @@
 		 8 0 4			; The goal on [p 63].
 		 7 6 5))
 
+(defun 8-puzzle-inversions (state)
+  "The number of pairs of tiles, blank excluded, that are in the wrong
+  order when the squares are read row by row."
+  (let ((tiles (loop for square from 0 to 8
+		     for tile = (8-puzzle-ref state square)
+		     unless (= tile 0) collect tile)))
+    (loop for (tile . later) on tiles
+	  sum (count-if #'(lambda (other) (< other tile)) later))))
+
+(defun 8-puzzle-solvable? (state &optional (goal *8-puzzle-goal*))
+  "Can the moves of the blank turn STATE into GOAL?  On a board of odd
+  width a move keeps the parity of the inversions, and the states with the
+  same parity are all reachable from each other."
+  (eq (evenp (8-puzzle-inversions state)) (evenp (8-puzzle-inversions goal))))
+
 ;;;; Alternative Heuristic Function
 
 (defun misplaced-tiles (state)

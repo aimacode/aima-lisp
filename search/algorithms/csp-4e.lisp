@@ -219,8 +219,8 @@
   (csp-choices csp var))
 
 (defun lcv (var assignment csp)
-  "Least-constraining-value heuristic."
-  (sort (copy-list (csp-choices csp var)) #'<
+  "Least-constraining-value heuristic (ties keep the order of the domain)."
+  (stable-sort (copy-list (csp-choices csp var)) #'<
 	:key #'(lambda (val) (csp-count-lost-values csp var val assignment))))
 
 ;;; Inference
