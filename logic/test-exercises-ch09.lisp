@@ -202,6 +202,34 @@
   "Does literal A subsume literal B?"
   (fol-subsumes? (list a) (list b)))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch09-values (bindings variables)
+  "The values of VARIABLES under BINDINGS."
+  (mapcar #'(lambda (v) (subst-bindings bindings v)) variables))
+
+(defun ch09-shape (clause)
+  "CLAUSE with every variable written V and every Skolem constant SK, its
+  literals sorted: the form in which the community answer prints it."
+  (labels ((rename (x)
+	     (cond ((variable? x) 'v)
+		   ((and (symbolp x) (> (length (symbol-name x)) 2)
+			 (string= "SK" (symbol-name x) :end2 2))
+		    'sk)
+		   ((consp x) (cons (rename (car x)) (rename (cdr x))))
+		   (t x))))
+    (sort (mapcar #'rename clause) #'string< :key #'prin1-to-string)))
+
+(defun ch09-head-clauses (kind)
+  "The shapes of the clauses of the premise and of the negated conclusion
+  of the head exercises, for KIND (Horse or Sheep)."
+  (mapcar #'ch09-shape
+	  (append (fol-sentence->clauses `(forall ($x) (=> (,kind $x) (Animal $x))))
+		  (fol-sentence->clauses
+		   `(not (forall ($h) (=> (exists ($x) (and (,kind $x) (HeadOf $h $x)))
+					  (exists ($y) (and (Animal $y)
+							    (HeadOf $h $y))))))))))
+
 (deftest exercises-ch09
   "Test the exercises of chapter 9"
 
@@ -213,6 +241,11 @@
 			((Knows (Father $y) $y) (Knows $x $x)))))
   ((every #'ch09-unifies-soundly-p ch09-pairs-4) t)
   ((not (eq (unify '(P A B B) '(P $x $y $z)) +fail+)) t)
+  "As in the community answer"
+  ((ch09-values (unify '(P A B B) '(P $x $y $z)) '($x $y $z)) '(A B B))
+  ((ch09-values (unify '(Older (Father $y) $y) '(Older (Father $x) John))
+		'($x $y))
+   '(John John))
   ((unify '(Knows (Father $y) $y) '(Knows $x $x)) +fail+)
 
   ;; 9-Inference-In-First-Order-Logic/ex_5
@@ -223,6 +256,11 @@
 			((Knows (Father $y) $y) (Knows $x $x)))))
   ((every #'ch09-unifies-soundly-p ch09-pairs-5) t)
   ((not (eq (unify '(P A A B) '(P $x $y $z)) +fail+)) t)
+  "As in the community answer: the most general unifiers"
+  ((ch09-values (unify '(P A A B) '(P $x $y $z)) '($x $y $z)) '(A A B))
+  ((ch09-values (unify '(Older (Father $y) $y) '(Older (Father $x) Jerry))
+		'($x $y))
+   '(Jerry Jerry))
   ((unify '(Knows (Father $y) $y) '(Knows $x $x)) +fail+)
 
   ;; 9-Inference-In-First-Order-Logic/ex_7
@@ -250,6 +288,12 @@
   ((setf ch09-ex9 '("P(F(x)) => P(x)" "Q(x) => P(F(x))" "P(A)" "Q(B)")))
   ((fol-fc-ask (ch09-fol-definite-kb ch09-ex9) "P(B)") *)
   ((fol-fc-ask (ch09-fol-definite-kb ch09-ex9) "Q(A)") +fail+)
+  "As in the community answer: forward chaining stops with these facts"
+  ((let ((kb (ch09-fol-definite-kb ch09-ex9)))
+     (fol-fc-ask kb "P(B)")
+     (fol-fc-ask kb "Q(A)")
+     (fol-definite-kb-facts kb))
+   (null (set-exclusive-or * '((P A) (Q B) (P (F B)) (P B)) :test #'equal)))
   ((ch09-bc-depth-first (ch09-horn-kb ch09-ex9) (logic "P(B)") 10) :cutoff)
   ((ch09-bc-depth-first (ch09-horn-kb ch09-ex9) (logic "P(B)") 50) :cutoff)
   "With backtracking at the bound instead, the proof is found:"
@@ -262,6 +306,18 @@
   ;; 9-Inference-In-First-Order-Logic/ex_12
   "ch09-ex12: depth-bounded backward chaining proves 5 <= 4+9"
   ((ch09-id-prove (ch09-leq-kb 4 5) '(Leq 5 (Plus 4 9)) 5) *)
+  "As in the community answer: the three forward-chaining steps"
+  ((mapcar #'(lambda (step)
+	       (destructuring-bind (rule premises) step
+		 (subst-bindings (unify (arg1 rule) (cons 'and premises))
+				 (arg2 rule))))
+	   '(((=> (and (Leq $w $y) (Leq $x $z)) (Leq (Plus $w $x) (Plus $y $z)))
+	      ((Leq 0 4) (Leq 5 9)))
+	     ((=> (and (Leq $x $y) (Leq $y $z)) (Leq $x $z))
+	      ((Leq 5 (Plus 5 0)) (Leq (Plus 5 0) (Plus 0 5))))
+	     ((=> (and (Leq $x $y) (Leq $y $z)) (Leq $x $z))
+	      ((Leq 5 (Plus 0 5)) (Leq (Plus 0 5) (Plus 4 9))))))
+   '((Leq (Plus 0 5) (Plus 4 9)) (Leq 5 (Plus 0 5)) (Leq 5 (Plus 4 9))))
 
   ;; 9-Inference-In-First-Order-Logic/ex_13
   "ch09-ex13: with no siblings, the man's father is the speaker"
@@ -284,6 +340,9 @@
   ((nth-value 1 (ch09-bc-answers (ch09-horn-kb *ch09-horse-kb*)
 				 '(Horse $h) '$h 4))
    t)
+  "As in the community answer: forward chaining finds exactly these two"
+  ((ask-patterns (ch09-fol-definite-kb *ch09-horse-kb*) '(Horse $h) '$h)
+   (null (set-exclusive-or * '(Bluebeard Charlie))))
 
   ;; 9-Inference-In-First-Order-Logic/ex_17
   "ch09-ex17: backward chaining proves Criminal(West), as forward chaining"
@@ -298,6 +357,9 @@
 				     (=> (P $x $z) (P $x (Cons $y $z)))))))
   ((ask-patterns ch09-member (list 'P '$a (ch09-list->term '(2 1 3))) '$a)
    '(2 1 3))
+  "As in the community answer (above and below): the solutions in order,"
+  "and none for the empty list"
+  ((ask-patterns ch09-member (list 'P '$a (ch09-list->term nil)) '$a) nil)
   ((ask-patterns ch09-member (list 'P 2 (ch09-list->term '(1 $a 3))) '$a)
    '(2))
 
@@ -327,6 +389,8 @@
   "ch09-ex21: demodulation rewrites x+0 to x (the derivative part is not"
   "tested)"
   ((demodulate '(= (Plus $x 0) $x) '(P (Plus (Plus A 0) 0))) '(P A))
+  "As in the community answer (the symbolic derivatives of the answer are"
+  "not tested: this code has no differentiation)"
 
   ;; 9-Inference-In-First-Order-Logic/ex_22
   "ch09-ex22: Solve returns a path of successors that ends in a goal"
@@ -340,6 +404,16 @@
 	      always (member (list 'Successor x y) *ch09-search-kb*
 			     :test #'equal)))
    *)
+  "On the graph of the community answer the path is S, A, C, G"
+  ((ch09-term->list
+    (ask-pattern (ch09-horn-kb '((Successor S A) (Successor S B) (Successor A C)
+				 (Successor B C) (Successor C G) (Successor A D)
+				 (Goal G)
+				 (=> (Goal $x) (Solve $x (Cons $x |Nil|)))
+				 (=> (and (Successor $x $y) (Solve $y $p))
+				     (Solve $x (Cons $x $p)))))
+		 '(Solve S $p) '$p))
+   '(S A C G))
 
   ;; 9-Inference-In-First-Order-Logic/ex_23
   "ch09-ex23: bounded forward chaining answers Ancestor(Mother(y),John) with"
@@ -358,12 +432,39 @@
   ((ch09-bounded-fc ch09-anc-facts ch09-anc-rules
 		    '(Ancestor (Mother John) (Mother (Mother John))) 5)
    :bound)
+  "As in the community answer: (1) at once, (2) and (3) after one"
+  "iteration, (3) with y unbound (the bound here counts the check of the"
+  "initial facts as an iteration)"
+  ((ch09-bounded-fc ch09-anc-facts ch09-anc-rules '(Ancestor (Mother $y) John) 1)
+   (not (eq * :bound)))
+  ((list (ch09-bounded-fc ch09-anc-facts ch09-anc-rules
+			  '(Ancestor (Mother (Mother $y)) John) 1)
+	 (subst-bindings (ch09-bounded-fc ch09-anc-facts ch09-anc-rules
+					  '(Ancestor (Mother (Mother $y)) John) 2)
+			 '$y))
+   '(:bound John))
+  ((list (ch09-bounded-fc ch09-anc-facts ch09-anc-rules
+			  '(Ancestor (Mother (Mother (Mother $y))) (Mother $y)) 1)
+	 (variable? (subst-bindings
+		     (ch09-bounded-fc ch09-anc-facts ch09-anc-rules
+				      '(Ancestor (Mother (Mother (Mother $y)))
+					(Mother $y))
+				      2)
+		     '$y)))
+   '(:bound t))
 
   ;; 9-Inference-In-First-Order-Logic/ex_24
   "ch09-ex24: the barber sentence is refuted by resolution"
   ((ch09-refutes nil '(exists ($p) (forall ($q) (<=> (S $p $q)
 						     (not (S $q $q))))))
    t)
+  "As in the community answer: S(P, q) | S(q, q) and ~S(P, q) | ~S(q, q),"
+  "with P the Skolem constant"
+  ((mapcar #'ch09-shape
+	   (fol-sentence->clauses '(exists ($p) (forall ($q) (<=> (S $p $q)
+								 (not (S $q $q)))))))
+   (null (set-exclusive-or * '(((S sk v) (S v v)) ((not (S sk v)) (not (S v v))))
+			   :test #'equal)))
 
   ;; 9-Inference-In-First-Order-Logic/ex_26
   "ch09-ex26: two clauses with two resolvents that are not variants"
@@ -373,6 +474,12 @@
   ((string= (fol-canonical-key (first ch09-resolvents))
 	    (fol-canonical-key (second ch09-resolvents)))
    nil)
+  "As in the community answer"
+  ((mapcar #'fol-canonical-key
+	   (fol-resolvents '((P $x) (Q $x)) '((not (P A)) (not (P B)))))
+   (null (set-exclusive-or * (list (fol-canonical-key '((Q A) (not (P B))))
+				   (fol-canonical-key '((Q B) (not (P A)))))
+			   :test #'string=)))
 
   ;; 9-Inference-In-First-Order-Logic/ex_27
   "ch09-ex27: the head of a horse is the head of an animal"
@@ -384,6 +491,13 @@
    t)
 
   ;; 9-Inference-In-First-Order-Logic/ex_28
+  "As in the community answer: one clause for the premise, three for the"
+  "negated conclusion"
+  ((ch09-head-clauses 'Horse)
+   (null (set-exclusive-or * '(((Animal v) (not (Horse v)))
+			       ((not (Animal v)) (not (HeadOf sk v)))
+			       ((HeadOf sk sk)) ((Horse sk)))
+			   :test #'equal)))
   "ch09-ex28: the head of a sheep is the head of an animal"
   ((ch09-refutes '((forall ($x) (=> (Sheep $x) (Animal $x))))
 		 '(not (forall ($h) (=> (exists ($y) (and (Sheep $y)
@@ -402,6 +516,10 @@
    nil)
 
   ;; 9-Inference-In-First-Order-Logic/ex_6
+  "As in the community answer: one step with {x/X, y/Y} in (f), the occurs"
+  "check in (g)"
+  ((ch09-values (unify '(Geq $x Y) '(Geq X $y)) '($x $y)) '(X Y))
+  ((unify '(Geq $x (F $x)) '(Geq (G $y) $y)) +fail+)
   "ch09-ex06: the subsumption lattice of Employs(Mother(John), Father(Richard))"
   ((setq ch09-base '(Employs (Mother John) (Father Richard))
 	 ch09-lattice (ch09-lattice ch09-base)))
@@ -423,4 +541,44 @@
 		  ch09-lattice)
    (and (= (length *) 1)
 	(every #'variable? (rest (first *)))))
+  "As in the community answer: the lattice of Employs(IBM, y) has four"
+  "nodes, and the query Employs(x, Father(x)) unifies only with the second"
+  "sentence"
+  ((every #'(lambda (node) (not (eq (unify node '(Employs IBM $y)) +fail+)))
+	  '((Employs $x $y) (Employs IBM $y) (Employs $x $x) (Employs IBM IBM)))
+   t)
+  ((unify '(Employs $x (Father $x)) ch09-base) +fail+)
+  ((ch09-values (unify '(Employs $x (Father $x)) '(Employs IBM $y)) '($x $y))
+   '(IBM (Father IBM)))
+
+  ;; 9-Inference-In-First-Order-Logic/ex_10
+  "ch09-ex10: as in the community answer, one definite clause and 9 ground"
+  "facts encode any 3-SAT problem (1 for true, 0 for false)"
+  ((setq ch09-sat-facts
+	 (append '((Not 1 0) (Not 0 1))
+		 (loop for a in '(1 0)
+		       append (loop for b in '(1 0)
+				    append (loop for c in '(1 0)
+						 unless (= 0 a b c)
+						 collect (list 'Or a b c)))))))
+  ((length ch09-sat-facts) 9)
+  ((flet ((sat-clause (clauses)
+	    (flet ((lit (l) (intern (format nil "$~A~D" (if (> l 0) "X" "N") (abs l)))))
+	      `(=> (and ,@(loop for i from 1 to 3 collect (list 'Not (lit i) (lit (- i))))
+			,@(mapcar #'(lambda (c) (cons 'Or (mapcar #'lit c))) clauses))
+		   Satisfiable))))
+     (list (not (null (ask (ch09-horn-kb (append ch09-sat-facts
+						  (list (sat-clause '((1 2 -3) (-1 2 3)
+								      (-2 -3 1) (-1 -2 -3))))))
+			   'Satisfiable)))
+	   (not (null (ask (ch09-horn-kb
+			    (append ch09-sat-facts
+				    (list (sat-clause
+					   (loop for sa in '(1 -1)
+						 append (loop for sb in '(1 -1)
+							      append (loop for sc in '(1 -1)
+									   collect (list sa (* 2 sb) (* 3 sc)))))))))
+			   'Satisfiable)))))
+   '(t nil))
   )
+
