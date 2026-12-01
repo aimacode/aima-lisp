@@ -458,7 +458,9 @@ Expressions are used in Logic, and as actions for agents."
   test, the result is bound to *.  The example ((f 2))) has no test to
   fail, so it alweays passes the test.  But ((+ 2 2) (= * 3)) has the test
   (= * 3), which fails because * will be bound to the result 4, so the test
-  fails.  Call (TEST name) to count how many tests are failed within the
+  fails.  A constant test is compared with EQUAL, and this holds for NIL
+  too: ((f 2) nil) passes only when (f 2) returns NIL (in the 1995 code it
+  was read as ((f 2)), i.e., with no test).  Call (TEST name) to count how many tests are failed within the
   named test.  NAME is the name of an aima-system."
   `(add-test ',name ',examples))
 
@@ -501,7 +503,10 @@ Expressions are used in Logic, and as actions for agents."
         t)
     (let* ((exp (first example))
 	   (* nil)
-	   (test (cond ((null (second example)) t)
+	   ;; In the 1995 code the clause below was (null (second example)),
+	   ;; so ((f 2) nil) had no test either; an expected NIL is now
+	   ;; checked, and only the one-element form ((f 2)) has no test.
+	   (test (cond ((null (rest example)) t)
 		       ((constantp (second example))
 			`(equal * ,(second example)))
 		       (t (second example))))
