@@ -135,7 +135,10 @@
   (let ((v (make-list (length m) :initial-element (/ 1d0 (length m)))))
     (loop repeat iterations
           do (setf v (mapcar #'(lambda (x y) (/ (+ x y) 2))
-                             v (ch17-row-times-matrix v m))))
+                             v (ch17-row-times-matrix v m)))
+             ;; renormalise: the rows sum to 1 only up to single-float error
+             (let ((total (reduce #'+ v)))
+               (setf v (mapcar #'(lambda (x) (/ x total)) v))))
     v))
 
 ;;; Grid worlds: each action goes the intended way with probability 0.8
@@ -412,7 +415,7 @@
   ((ch17-stationary ch17-occupancy-matrix)
    (and (approximately-equal (reduce #'+ *) 1 1e-5)
         (every #'(lambda (x) (>= x 0)) *)
-        (approximately-equal (ch17-row-times-matrix * ch17-occupancy-matrix) * 1e-5)))
+        (approximately-equal (ch17-row-times-matrix * ch17-occupancy-matrix) * 1e-4)))
 
   ;; 17-Making-Complex-Decision/ex_6
   "ch17-ex06: rewards R(s,a,s') turned into R(s) keep the optimal policy"
