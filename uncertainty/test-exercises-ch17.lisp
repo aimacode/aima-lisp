@@ -576,6 +576,18 @@
                (ch17-grid-mdp 3 3 (ch17-3x3-reward r) '((3 3)) 0.99d0)))
           '(-100 -3 0 3))
    t)
+  "As in the community answer: the utilities, top row first, for r = -100,"
+  "-3, 0 and 3"
+  ((mapcar #'(lambda (r)
+	       (let ((U (value-iteration (ch17-grid-mdp 3 3 (ch17-3x3-reward r) '((3 3)) 0.99d0))))
+		 (mapcar #'(lambda (s) (gethash s U))
+			 '((1 3) (2 3) (3 3) (1 2) (2 2) (3 2) (1 1) (2 1) (3 1)))))
+	   '(-100 -3 0 3))
+   (approximately-equal * '((-103.16 8.46 10 3.51 7.11 8.46 4.37 5.79 6.97)
+			    (4.72 8.46 10 5.56 7.11 8.46 4.59 5.79 6.97)
+			    (8.21 8.48 10 6.90 7.23 8.48 5.61 5.98 7.00)
+			    (251.36 246.45 10 246.45 242.14 230.64 241.67 237.93 233.38))
+			0.0051))
 
   ;; 17-Making-Complex-Decision/ex_11
   "ch17-ex11: the 101x3 world: utilities of Up and Down and the switching gamma"
