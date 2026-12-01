@@ -29,15 +29,17 @@
 (defstruct paper author title)
 (defstruct citation cited-paper text)
 
-(defun generate-citation-world (&optional (n-citations 10))
+(defun generate-citation-world (&optional (n-citations 10) n-researchers)
   "Sample the researchers (#Researcher ~ OM(3, 1)), each a professor with
   probability 0.2, with #Paper ~ OM(1.5, 0.5) papers for a professor and
   OM(1, 0.5) otherwise, and N-CITATIONS citations of papers chosen
   uniformly.  The text of a citation (the HMM grammar of the figure) is the
   name of the author and the title, with a typo now and then.  Returns
-  the researchers, the papers and the citations, as three values."
+  the researchers, the papers and the citations, as three values.  Since
+  OM(3, 1) is 10^5 or more now and then (and millions of papers with it),
+  N-RESEARCHERS, when given, fixes the number of researchers instead."
   (let ((researchers
-          (loop repeat (max 1 (om 3 1))
+          (loop repeat (or n-researchers (max 1 (om 3 1)))
                 collect (make-researcher
                          :name (string-capitalize (random-word 4 9))
                          :professor? (sample-boolean 0.2))))
