@@ -309,12 +309,42 @@
   "Tests of the exercises of chapter 17"
   ("uncertainty" / "test-exercises-ch17"))
 
+(def-aima-system exercises-ch18 (learning)
+  "Tests of the exercises of chapter 18"
+  ("learning" / "test-exercises-ch18"))
+
+(def-aima-system exercises-ch19 (learning logic)
+  "Tests of the exercises of chapter 19"
+  ("learning" / "test-exercises-ch19"))
+
+(def-aima-system exercises-ch20 (learning)
+  "Tests of the exercises of chapter 20"
+  ("learning" / "test-exercises-ch20"))
+
+(def-aima-system exercises-ch21 (learning)
+  "Tests of the exercises of chapter 21"
+  ("learning" / "test-exercises-ch21"))
+
+(def-aima-system exercises-ch22 (language)
+  "Tests of the exercises of chapter 22"
+  ("language" / "test-exercises-ch22"))
+
+(def-aima-system exercises-ch23 (language uncertainty)
+  "Tests of the exercises of chapter 23"
+  ("language" / "test-exercises-ch23"))
+
+(def-aima-system exercises-ch25 (robotics)
+  "Tests of the exercises of chapter 25"
+  ("robotics" / "test-exercises-ch25"))
+
 (def-aima-system exercises ()
   "Tests of the exercises of the book, one system per chapter"
   exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
   exercises-ch06 exercises-ch07 exercises-ch08 exercises-ch09
   exercises-ch10 exercises-ch11 exercises-ch13 exercises-ch14
-  exercises-ch15 exercises-ch16 exercises-ch17)
+  exercises-ch15 exercises-ch16 exercises-ch17 exercises-ch18
+  exercises-ch19 exercises-ch20 exercises-ch21 exercises-ch22
+  exercises-ch23 exercises-ch25)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
