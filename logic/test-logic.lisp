@@ -439,4 +439,78 @@
   ((fol-resolution '((exists ($x) (P $x))) '(P A)) nil)
   "Resolution needs the factors of the input clauses here:"
   ((fol-resolution '("P(x) | P(y)") "P(u) ^ P(v)") t)
+  "The literals that the 1-CNF wumpus agent keeps [Ex. 7.35] are those that"
+  "a SAT solver proves from the same literals and the physics of the cave."
+  ((let ((agree t))
+     #+sbcl (setf *random-state* (sb-ext:seed-random-state 7))
+     (dotimes (round 3 agree)
+       (let* ((n 3)
+	      (squares (wumpus-cave-squares n))
+	      (pits (remove-if-not #'(lambda (sq) (declare (ignore sq))
+					     (< (random 1.0) 0.3))
+				   (rest squares)))
+	      (w (random-element (rest squares)))
+	      (literals (list (cons 'P11 nil) (cons 'W11 nil)))
+	      (kb (make-wumpus-kb :n n)))
+	 (dolist (sq (let ((chosen nil))
+		       (loop until (= (length chosen) 3)
+			     do (pushnew (random-element squares) chosen
+					 :test #'equal))
+		       chosen))
+	   (let ((neighbors (wumpus-cave-neighbors sq n)))
+	     (setf literals
+		   (wumpus-set-literal
+		    (wumpus-set-literal
+		     literals "B" sq
+		     (not (null (intersection neighbors pits :test #'equal))))
+		    "S" sq (not (null (member w neighbors :test #'equal)))))))
+	 (wumpus-kb-tell-atemporal kb)
+	 (dolist (pair literals)
+	   (wumpus-kb-tell-clause kb (if (cdr pair) (car pair)
+				       (list 'not (car pair)))))
+	 (let ((entailed (wumpus-entailed-literals n literals)))
+	   (dolist (sq squares)
+	     (dolist (name '("P" "W"))
+	       (let ((q (wumpus-symbol name (first sq) (second sq))))
+		 (multiple-value-bind (value present)
+		     (wumpus-literal entailed name sq)
+		   (unless (cond ((wumpus-kb-ask kb q) (and present value))
+				 ((wumpus-kb-ask kb (list 'not q))
+				  (and present (not value)))
+				 (t (not present)))
+		     (setf agree nil))))))))))
+   t)
+  "Inconsistent literals: a pit next to a square without a breeze."
+  ((nth-value 1 (wumpus-entailed-literals 4 '((B11 . nil) (P21 . t)))) nil)
+  "The first moves of the 1-CNF agent: [2,1] is safe, and the breeze in"
+  "[2,1] gives P31 v P22, which a 1-CNF belief state cannot hold."
+  ((setq one-cnf (make-one-cnf-wumpus-state)))
+  ((setq one-cnf-program (make-one-cnf-wumpus-agent-program one-cnf)))
+  ((funcall one-cnf-program '(nil nil nil nil nil)) 'forward)
+  ((one-cnf-wumpus-state-location one-cnf) '(2 1))
+  ((one-cnf-wumpus-safe? one-cnf '(1 2)) t)
+  ((funcall one-cnf-program '(nil breeze nil nil nil)))
+  ((list (nth-value 1 (wumpus-literal (one-cnf-wumpus-state-belief one-cnf)
+				       "P" '(3 1)))
+	 (nth-value 1 (wumpus-literal (one-cnf-wumpus-state-belief one-cnf)
+				       "P" '(2 2))))
+   '(nil nil))
+  ((setq one-cnf (make-one-cnf-wumpus-state :extra-symbols t)))
+  ((setq one-cnf-program (make-one-cnf-wumpus-agent-program one-cnf)))
+  ((funcall one-cnf-program '(nil nil nil nil nil)) 'forward)
+  ((funcall one-cnf-program '(nil breeze nil nil nil)))
+  ((wumpus-literal (one-cnf-wumpus-state-belief one-cnf) "B" '(2 1)) t)
+  "The probabilistic agent [Ex. 13.31], with breezes in [1,2] and [2,1]: the"
+  "pit probabilities of Section 13.6, 0.31 and 0.86, and the safer risk."
+  ((setq prob-wumpus
+	 (make-probabilistic-wumpus-state
+	  :belief '((P11) (W11) (B11) (S11) (P12) (W12) (B12 . t) (S12)
+		    (P21) (W21) (B21 . t) (S21)))))
+  ((cdr (assoc '(1 3) (probabilistic-wumpus-danger prob-wumpus)
+	       :test #'equal))
+   (< (abs (- * 0.31)) 0.005))
+  ((cdr (assoc '(2 2) (probabilistic-wumpus-danger prob-wumpus)
+	       :test #'equal))
+   (< (abs (- * 0.86)) 0.005))
+  ((wumpus-choose-risk prob-wumpus '((2 2) (3 1))) '(3 1))
   )
