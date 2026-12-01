@@ -517,6 +517,113 @@
 		       (ch05-star1 tree root -1000 1000 -1 1))))
     (and (= exact loose) (= exact tight) (<= *ch05-leaves* loose-leaves))))
 
+;;;; Helpers for the values of the community answers
+
+(defun ch05-8-puzzle-distances (start)
+  "A table of the number of moves from START to each reachable state."
+  (let ((distance (make-hash-table))
+	(problem (make-8-puzzle-problem :initial-state start))
+	(frontier (list start))
+	(d 0))
+    (setf (gethash start distance) 0)
+    (loop while frontier do
+	  (incf d)
+	  (let ((next nil))
+	    (dolist (state frontier)
+	      (dolist (pair (successors problem state))
+		(unless (gethash (cdr pair) distance)
+		  (setf (gethash (cdr pair) distance) d)
+		  (push (cdr pair) next))))
+	    (setf frontier next)))
+    (values distance problem)))
+
+(defun ch05-line-values (n)
+  "The values for A of every state (mover a b) of the line game of N
+  squares, by retrograde analysis over all the states: nil for the states
+  never decided, where play can loop forever."
+  (let ((value (make-hash-table :test #'equal))
+	(states nil)
+	(changed t))
+    (dolist (w '(A B))
+      (loop for a from 1 to n
+	    do (loop for b from 1 to n
+		     unless (= a b)
+		     do (let ((s (list w a b)))
+			  (push s states)
+			  (cond ((= a n) (setf (gethash s value) 1))
+				((= b 1) (setf (gethash s value) -1)))))))
+    (flet ((children (s)
+	     (destructuring-bind (w a b) s
+	       (let ((me (if (eq w 'A) a b)) (other (if (eq w 'A) b a)))
+		 (loop for d in '(-1 1)
+		       for to = (if (= (+ me d) other) (+ me d d) (+ me d))
+		       when (<= 1 to n)
+		       collect (if (eq w 'A) (list 'B to b) (list 'A a to)))))))
+      (loop while changed
+	    do (setf changed nil)
+	       (dolist (s states)
+		 (unless (gethash s value)
+		   (let ((win (if (eq (first s) 'A) 1 -1))
+			 (vs (mapcar #'(lambda (c) (gethash c value))
+				     (children s))))
+		     (cond ((member win vs)
+			    (setf (gethash s value) win changed t))
+			   ((every #'(lambda (v) (eql v (- win))) vs)
+			    (setf (gethash s value) (- win) changed t))))))))
+    value))
+
+(defun ch05-generalized-nodes (squares winning &optional xs os (player 'X))
+  "The nodes of the game tree of generalized tic-tac-toe: the players take
+  in turn one of SQUARES, and a player holding one of the WINNING sets
+  wins.  XS and OS are the squares taken."
+  (flet ((won? (mine) (some #'(lambda (w) (subsetp w mine)) winning)))
+    (if (or (won? xs) (won? os) (null squares))
+	1
+      (1+ (loop for sq in squares
+		sum (if (eq player 'X)
+			(ch05-generalized-nodes (remove sq squares) winning
+						(cons sq xs) os 'O)
+		      (ch05-generalized-nodes (remove sq squares) winning
+					      xs (cons sq os) 'X)))))))
+
+(defun ch05-ordered-tree (b m)
+  "A uniform tree of branching B and depth M, as nested lists with
+  distinct numeric leaves, whose children are sorted best first for the
+  player to move (MAX at even depths): the perfect move ordering."
+  (let ((count 0))
+    (labels ((value (node depth)
+	       (if (numberp node)
+		   node
+		 (let ((vs (mapcar #'(lambda (c) (value c (+ depth 1))) node)))
+		   (if (evenp depth) (reduce #'max vs) (reduce #'min vs)))))
+	     (build (depth)
+	       (if (= depth m)
+		   (mod (* (incf count) 7919) 10007)
+		 (let ((children (loop repeat b collect (build (+ depth 1)))))
+		   (sort children (if (evenp depth) #'> #'<)
+			 :key #'(lambda (c) (value c (+ depth 1))))))))
+      (build 0))))
+
+(defun ch05-alpha-beta-leaves (tree)
+  "The number of leaves alpha-beta examines on TREE, MAX at the root."
+  (let ((leaves 0))
+    (labels ((ab (node depth alpha beta)
+	       (if (numberp node)
+		   (progn (incf leaves) node)
+		 (if (evenp depth)
+		     (let ((v -100000))
+		       (dolist (c node v)
+			 (setf v (max v (ab c (+ depth 1) alpha beta)))
+			 (when (>= v beta) (return v))
+			 (setf alpha (max alpha v))))
+		   (let ((v 100000))
+		     (dolist (c node v)
+		       (setf v (min v (ab c (+ depth 1) alpha beta)))
+		       (when (<= v alpha) (return v))
+		       (setf beta (min beta v))))))))
+      (ab tree 0 -100000 100000)
+      leaves)))
+
 (deftest exercises-ch05
   "Test the exercises of chapter 5"
 
@@ -531,6 +638,28 @@
   ((ch05-decisions-optimal? ch05-path) t)
   ((ch05-value ch05-path (game-initial-state ch05-path) 'P)
    (> * (- (+ 9 1))))
+  "The map of the figure, the path a-b-c-d with e and f hanging from d, P"
+  "on b and E on d: the root is worth -4 and P moves to c; cc is -2, de"
+  "and df are -4, as in the community answer"
+  ((setq ch05-figure (ch05-make-pursuit-game '((a b) (b c) (c d) (d e) (d f))
+					     'b 'd 10)))
+  ((ch05-value ch05-figure (game-initial-state ch05-figure) 'P) -4)
+  ((list (minimax-decision (game-initial-state ch05-figure) ch05-figure)
+	 (alpha-beta-decision (game-initial-state ch05-figure) ch05-figure
+			      #'ch05-no-eval 12))
+   '(c c))
+  ((mapcar #'(lambda (board)
+	       (ch05-value ch05-figure
+			   (make-game-state :board board :players '(E P)
+					    :scores '(P 0 E 0))
+			   'P))
+	   '((c d 1) (d e 3) (d f 3)))
+   '(-4 -4 -4))
+  ((let ((s (make-game-state :board '(c c 2) :players '(P E)
+			     :scores '(P 0 E 0))))
+     (game-over? ch05-figure s)
+     (getf (game-state-scores s) 'P))
+   -2)
 
   ;; 5-Adversarial-Search/ex_7
   "ch05-ex07: against MIN playing at random, MAX playing minimax gets at"
@@ -559,6 +688,11 @@
   ((loop for n from 3 to 8
 	 collect (ch05-loop-aware-value (ch05-make-line-game n) 'A))
    (equal * (loop for n from 3 to 8 collect (if (evenp n) 1 -1))))
+  "The backed-up values of the tree for n = 4, as in the community answer"
+  ((setq ch05-line (ch05-line-values 4)))
+  ((mapcar #'(lambda (s) (gethash s ch05-line))
+	   '((A 1 4) (B 2 4) (A 2 3) (B 1 3) (A 1 2) (B 3 2)))
+   '(1 1 1 -1 -1 -1))
 
   ;; 5-Adversarial-Search/ex_9
   "ch05-ex09: with the linear evaluation 3 X2 + X1 - (3 O2 + O1), depth-2"
@@ -581,6 +715,26 @@
    (equal * (minimax-cutoff-decision ch05-s ch05-ttt #'ch05-linear-eval 2)))
   ((ch05-count-games ch05-ttt (game-initial-state ch05-ttt))
    (= * (ch05-count-games-directly (make-array 9 :initial-element nil) 'X)))
+  "The twelve positions at depth 2 (the answer counts the squares from 1),"
+  "the depth-2 values of a corner and an edge, and the 255168 games, as in"
+  "the community answer"
+  ((mapcar #'(lambda (moves)
+	       (first (ch05-linear-eval
+		       (make-move ch05-ttt
+				  (make-move ch05-ttt
+					     (game-initial-state ch05-ttt)
+					     (first moves))
+				  (second moves)))))
+	   '(((1 1) (0 0)) ((1 1) (0 1))
+	     ((0 0) (0 1)) ((0 0) (0 2)) ((0 0) (1 1)) ((0 0) (1 2))
+	     ((0 0) (2 2))
+	     ((0 1) (0 0)) ((0 1) (1 1)) ((0 1) (1 0)) ((0 1) (2 0))
+	     ((0 1) (2 1))))
+   '(1 2 1 0 -1 1 0 -1 -2 0 -1 0))
+  ((list (cdr (assoc '(0 0) ch05-values :test #'equal))
+	 (cdr (assoc '(0 1) ch05-values :test #'equal)))
+   '(-1 -2))
+  ((ch05-count-games ch05-ttt (game-initial-state ch05-ttt)) 255168)
 
   ;; 5-Adversarial-Search/ex_10
   "ch05-ex10: with no winning lines (k larger than n), the game tree of N"
@@ -591,6 +745,11 @@
   ((ch05-count-nodes (make-ttt-game :n 1 :k 2)
 		     (game-initial-state (make-ttt-game :n 1 :k 2)))
    (= * (ch05-nodes-formula 1)))
+  "As in the community answer: the trees of 1 to 6 squares with no"
+  "winning sets, and of 5 squares with the winning sets {0, 1} and {2, 3}"
+  ((mapcar #'(lambda (n) (ch05-generalized-nodes (iota n) nil)) '(1 2 3 4 5 6))
+   '(2 5 16 65 326 1957))
+  ((ch05-generalized-nodes (iota 5) '((0 1) (2 3))) 262)
 
   ;; 5-Adversarial-Search/ex_11
   "ch05-ex11: on larger tic-tac-toe boards, alpha-beta with a cutoff"
@@ -618,6 +777,16 @@
   ((ch05-pruned-value (make-small-chance-game-tree ch05-leaves) 'a
 		      minus-infinity infinity 0 10)
    (< (abs (- * (ch05-small-tree-value ch05-leaves))) 1e-4))
+  "The tree of the community answer: the internal values, and the leaves"
+  "6, 7 and 8 pruned by *-alpha-beta with the leaves in [-2, 2] (searched"
+  "from left to right, so the 5 evaluated are the first 5)"
+  ((setq ch05-trivial (ch05-chance-tree '(1/2 1/2) '(2 2 1 2 0 2 -1 0))))
+  ((mapcar #'(lambda (node) (expectiminimax-value ch05-trivial node))
+	   '((m 0 1) (m 0 2) (m 1 1) (m 1 2) (c 0) (c 1)))
+   '(2 1 0 -1 3/2 -1/2))
+  ((progn (setf *ch05-leaves* 0)
+	  (list (ch05-star1 ch05-trivial 'root -1000 1000 -2 2) *ch05-leaves*))
+   '(3/2 5))
 
   ;; 5-Adversarial-Search/ex_19
   "ch05-ex19: *-alpha-beta returns the expectiminimax value of random"
@@ -630,4 +799,50 @@
   "change the expectiminimax decision."
   ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 20)) t))
   ((ch05-affine-invariance? 50) t)
+  ;; 5-Adversarial-Search/ex_2
+  "ch05-ex2: the 8-puzzle as a game of two players: as in the community"
+  "answer, 181440 states and 181440^2 pairs of positions; the state graph"
+  "is bipartite, and every state 2 moves from the goal has a neighbour 3"
+  "moves away"
+  ((multiple-value-setq (ch05-distance ch05-puzzle)
+     (ch05-8-puzzle-distances (8-puzzle-state 1 2 3 4 5 6 7 8 0))))
+  ((hash-table-count ch05-distance)
+   (and (= * (/ (ch05-factorial 9) 2) 181440) (= (* * *) 32920473600)))
+  ((loop for s being the hash-keys of ch05-distance using (hash-value d)
+	 always (every #'(lambda (pair)
+			   (= 1 (abs (- (gethash (cdr pair) ch05-distance) d))))
+		       (successors ch05-puzzle s)))
+   *)
+  ((loop for s being the hash-keys of ch05-distance using (hash-value d)
+	 when (= d 2)
+	 always (some #'(lambda (pair) (= (gethash (cdr pair) ch05-distance) 3))
+		      (successors ch05-puzzle s)))
+   *)
+
+  ;; 5-Adversarial-Search/ex_15
+  "ch05-ex15: as in the community answer, with perfect move ordering"
+  "alpha-beta examines b^ceil(m/2) + b^floor(m/2) - 1 leaves of a uniform"
+  "tree of branching b and depth m"
+  ((loop for (b m) in '((2 3) (3 4) (3 5) (4 4) (2 8))
+	 always (= (ch05-alpha-beta-leaves (ch05-ordered-tree b m))
+		   (+ (expt b (ceiling m 2)) (expt b (floor m 2)) -1)))
+   *)
+
+  ;; 5-Adversarial-Search/ex_16
+  "ch05-ex16: as in the community answer: 16-byte entries in 1 GB, the"
+  "nodes of three minutes at 5 million per second, and the evaluations"
+  "done in the time of a disk seek"
+  ((floor (expt 2 30) 16) (and (= * (expt 2 26)) (= (round * 1d6) 67)))
+  ((* 5000000 180) (and (= * (* 9 (expt 10 8))) (= (round * (expt 2 26)) 13)))
+  ((list (round (* 10d-3 5000000)) (round (* 0.1d-3 5000000))) '(50000 500))
+
+  ;; 5-Adversarial-Search/ex_17
+  "ch05-ex17: the same with 2 GB and 10 million nodes per second, as in"
+  "the community answer"
+  ((floor (expt 2 31) 16) (and (= * (expt 2 27)) (= (round * 1d6) 134)))
+  ((* 10000000 180)
+   (and (= * (* 18 (expt 10 8))) (= (round * (expt 2 27)) 13)))
+  ((list (round (* 10d-3 10000000)) (round (* 0.1d-3 10000000)))
+   '(100000 1000))
   )
+
