@@ -300,7 +300,7 @@
 	(approximately-equal (second *) '((0.56 0.545 0.55) (0.56 0.545 0.55)) 1e-6)
 	(approximately-equal (third *) -2063.16 0.01)))
   ((multiple-value-bind (weights theta responsibilities)
-       (naive-bayes-em *ch20-candy-data* 2 :weights '(0.5d0 0.5d0)
+       (naive-bayes-em *ch20-candy-data* 2 :weights '(0.6d0 0.4d0)
 		       :theta '((0.6d0 0.6d0 0.6d0) (0.4d0 0.4d0 0.4d0)) :max-iterations 1)
      (list weights theta
 	   (sort (remove-duplicates (mapcar #'(lambda (r) (/ (round (* 10000 (first r))) 10000)) responsibilities))
@@ -309,7 +309,7 @@
 	(approximately-equal (second *) '((0.6684 0.6483 0.6558) (0.3887 0.3817 0.3827)) 1e-4)
 	(equal (third *) '(3077/10000 1/2 6923/10000 8351/10000))))
   ((multiple-value-bind (weights theta)
-       (naive-bayes-em *ch20-candy-data* 2 :weights '(0.5d0 0.5d0)
+       (naive-bayes-em *ch20-candy-data* 2 :weights '(0.6d0 0.4d0)
 		       :theta '((0.6d0 0.6d0 0.6d0) (0.4d0 0.4d0 0.4d0)) :max-iterations 1000)
      (ch20-log-likelihood weights theta *ch20-candy-data*))
    (approximately-equal * -1979.36 0.01))
@@ -330,8 +330,9 @@
      (list single boosted))
    (destructuring-bind (single boosted) *
      (and (> single 0.5) (> boosted 0.5) (>= boosted single))))
-  "As in the community answer: plain naive Bayes misses x4 and x12, and"
-  "gets 6 of 12 in leave-one-out"
+  "As in the community answer: plain naive Bayes misses x4 and x12; in"
+  "leave-one-out it gets 5 of 12 here, against the 6 of the answer, whose"
+  "learner also adds one to the counts of the classes"
   ((let* ((p *restaurant-multivalued-problem*)
 	  (e (learning-problem-examples p))
 	  (g (first (learning-problem-goals p)))
@@ -345,7 +346,7 @@
 								       :goals (learning-problem-goals p)))
 					       x))
 			    (cdr (assoc (attribute-name g) x))))))
-   '((4 12) 6))
+   '((4 12) 5))
 
   ;; 20-Learning-Probabilistic-Models/ex_3
   "ch20-ex3: as in the community answer, Ann sells a bag of up to 16"

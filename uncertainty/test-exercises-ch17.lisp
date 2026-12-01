@@ -500,7 +500,6 @@
 
   "As in the community answer (in the answer's coordinates, the book's"
   "minus one)"
-  ((ch17-propagate (list (cons '(1 1) 1)) '(right right right up up) *4x3-mdp*) 0)
   ((ch17-dist-matches-p (ch17-propagate (list (cons '(1 1) 1)) '(right right right up up) *4x3-mdp*)
 			'(((1 1) . 0.00854) ((1 2) . 0.01076) ((1 3) . 0.0826) ((2 1) . 0.06883)
 			  ((2 3) . 0.0181) ((3 1) . 0.01547) ((3 2) . 0.0672) ((3 3) . 0.2113)
