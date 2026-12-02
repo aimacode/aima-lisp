@@ -41,12 +41,12 @@
 (defun convolution-1d (input kernel &key (stride 1))
   "The convolution of the list INPUT with the KERNEL of length l, as in
   equation (21.8): z_i = sum_(j=1..l) k_j x_(j+i-(l+1)/2), for i = s, 2s,
-  ... up to the length n of INPUT, s being the STRIDE (so that with stride 1
+  ... up to the length n of INPUT, where s is the STRIDE (with stride 1
   there is one value for each input, and with stride 2 the values of figure
   21.4).  As in the book (footnote 4 of chapter 21), the kernel is not
   flipped, i.e., this is the cross-correlation of signal processing, and as
-  in figure 21.5 the input is padded with zeros, so that the kernel may also
-  be longer than the input; for an even l, (l+1)/2 is rounded down, so that
+  in figure 21.5 the input is padded with zeros, hence the kernel may also
+  be longer than the input; for an even l, (l+1)/2 is rounded down, and
   the kernel covers one element more to the right of x_i than to the left,
   as the 'same' padding of the deep-learning libraries."
   (let* ((x (coerce input 'vector)) (n (length x)) (l (length kernel))
