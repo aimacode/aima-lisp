@@ -757,8 +757,8 @@
      (and (= chosen (+ 1 (position (reduce #'min errors) errors)))
 	  ;; the values of the SBCL generator with these seeds; the book
 	  ;; fixes no outcome
-	  (= chosen 3)
-	  (approximately-equal errors '(2/3 2/3 5/9 2/3) 1e-6))))
+	  #+sbcl (= chosen 3)
+	  #+sbcl (approximately-equal errors '(2/3 2/3 5/9 2/3) 1e-6))))
 
   ;; 18-Learning-From-Examples/ex_33
   "ch18-ex33: the perceptron separates every labelling of three points, not XOR"

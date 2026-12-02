@@ -494,7 +494,7 @@
    (and (< (first *) (second *))
 	;; the values of the SBCL generator with this seed; the book fixes no
 	;; outcome
-	(approximately-equal * '(0.002229123854861986d0 0.014551831800108335d0) 1d-12)))
+	#+sbcl (approximately-equal * '(0.002229123854861986d0 0.014551831800108335d0) 1d-12)))
   ((let ((corner (ch21-grid-mdp '(10 10))) (centre (ch21-grid-mdp '(5 5))))
      (list (ch21-fit (ch21-grid-states) (value-iteration corner) #'ch21-xy)
 	   (ch21-fit (ch21-grid-states) (value-iteration centre) #'ch21-xy)))
@@ -555,6 +555,7 @@
 	;; the weights and the games won, drawn and lost (as X, as O) by the
 	;; learned and the untrained player, with the SBCL generator and
 	;; these seeds; the book fixes no outcome
+	#+sbcl
 	(approximately-equal
 	 *
 	 '((9 (0.06340573629588139d0 0.11888317769760512d0 0.4402360546202115d0
