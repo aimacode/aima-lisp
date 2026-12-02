@@ -754,7 +754,11 @@
 			collect (cross-validation learner size training 3 predict g))))
      (list chosen errors))
    (destructuring-bind (chosen errors) *
-     (= chosen (+ 1 (position (reduce #'min errors) errors)))))
+     (and (= chosen (+ 1 (position (reduce #'min errors) errors)))
+	  ;; the values of the SBCL generator with these seeds; the book
+	  ;; fixes no outcome
+	  #+sbcl (= chosen 3)
+	  #+sbcl (approximately-equal errors '(2/3 2/3 5/9 2/3) 1e-6))))
 
   ;; 18-Learning-From-Examples/ex_33
   "ch18-ex33: the perceptron separates every labelling of three points, not XOR"
