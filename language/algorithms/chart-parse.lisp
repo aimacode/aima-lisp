@@ -30,7 +30,11 @@
 ;;;; Chart Parsing Algorithm
 
 (defun chart-parse (words &optional (*grammar* *grammar*))
-  "See if the string of words can be parsed by the grammar.  (See page 702.)"
+  "See if the string of words can be parsed by the grammar.  (See page 702.)
+  A word that is not in the lexicon takes each of the categories in the
+  UNKNOWN-WORD-CATS of the grammar, by default the open classes Noun, Verb,
+  Adjective and Adverb (see CATEGORIES-FOR); with UNKNOWN-WORD-CATS set to
+  NIL, a sentence with an unknown word has no parse, and is not an error."
   (let ((chart (make-chart :ends-at (make-array (+ 1 (length words)) 
 						:initial-element nil))))
     (add-edge (edge 0 0 'S* nil (list (grammar-start-symbol *grammar*)))
