@@ -754,7 +754,8 @@
 			collect (cross-validation learner size training 3 predict g))))
      (list chosen errors))
    (destructuring-bind (chosen errors) *
-     (= chosen (+ 1 (position (reduce #'min errors) errors)))))
+     (and (= chosen (+ 1 (position (reduce #'min errors) errors)))
+	  (equal errors :pin))))
 
   ;; 18-Learning-From-Examples/ex_33
   "ch18-ex33: the perceptron separates every labelling of three points, not XOR"

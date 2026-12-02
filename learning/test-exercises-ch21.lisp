@@ -326,18 +326,21 @@
 (defun ch21-random-ttt-player (game state)
   (random-element (legal-moves game state)))
 
-(defun ch21-ttt-losses (game player games)
-  "The numbers of games, out of GAMES each, that PLAYER loses as X and as O
-  against the random player."
-  (list (loop repeat games
-              count (< (ch21-play-ttt game player #'ch21-random-ttt-player) 0))
-        (loop repeat games
-              count (> (ch21-play-ttt game #'ch21-random-ttt-player player) 0))))
+(defun ch21-ttt-outcomes (game player games)
+  "The numbers of games, out of GAMES each, that PLAYER wins, draws and loses
+  as X and as O against the random player."
+  (flet ((tally (utilities)
+           (list (count-if #'plusp utilities) (count-if #'zerop utilities)
+                 (count-if #'minusp utilities))))
+    (list (tally (loop repeat games
+                       collect (ch21-play-ttt game player #'ch21-random-ttt-player)))
+          (tally (loop repeat games
+                       collect (- (ch21-play-ttt game #'ch21-random-ttt-player player)))))))
 
 (defun ch21-self-play (seed)
   "Train the linear evaluation by TD self-play from the random state SEED;
-  return the seed, the weights, and the losses of the learned and of the
-  untrained depth-2 players against the random player."
+  return the seed, the weights, and the games won, drawn and lost by the
+  learned and by the untrained depth-2 players against the random player."
   (ch21-seed seed)
   (let* ((game (make-ttt-game))
          (weights (td-self-play game #'ttt-linear-features
@@ -347,8 +350,8 @@
                                               #'ttt-linear-features 2)))
     (ch21-seed seed)
     (list seed weights
-          (ch21-ttt-losses game learned 100)
-          (ch21-ttt-losses game untrained 100))))
+          (ch21-ttt-outcomes game learned 100)
+          (ch21-ttt-outcomes game untrained 100))))
 
 (defun ch21-self-play-ok-p (result)
   "The centre is worth having for X, a pair of the player to move wins, the
@@ -358,8 +361,8 @@
     (declare (ignore seed))
     (and (> (nth 2 weights) 0) (> (nth 2 weights) (nth 3 weights))
          (< (nth 7 weights) 0) (> (nth 4 weights) 0)
-         (= (first learned) 0)
-         (< (reduce #'+ learned) (reduce #'+ untrained)))))
+         (= (third (first learned)) 0)
+         (< (reduce #'+ learned :key #'third) (reduce #'+ untrained :key #'third)))))
 
 ;;;; Helpers for the values of the community answers
 
@@ -488,7 +491,7 @@
 		   ch21-corner #'ch21-xy)
 	 (ch21-fit (loop for s being the hash-keys of ch21-centre collect s)
 		   ch21-centre #'ch21-xy))
-   (< (first *) (second *)))
+   (and (< (first *) (second *)) (equal * :pin)))
   ((let ((corner (ch21-grid-mdp '(10 10))) (centre (ch21-grid-mdp '(5 5))))
      (list (ch21-fit (ch21-grid-states) (value-iteration corner) #'ch21-xy)
 	   (ch21-fit (ch21-grid-states) (value-iteration centre) #'ch21-xy)))
@@ -545,5 +548,5 @@
   "ch21-ex09: TD self-play learns a linear tic-tac-toe evaluation that"
   "never loses as X to the random player, from 3 seeds"
   ((mapcar #'ch21-self-play '(9 10 11))
-   (every #'ch21-self-play-ok-p *))
+   (and (every #'ch21-self-play-ok-p *) (equal * :pin)))
   )
