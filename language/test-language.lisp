@@ -265,14 +265,17 @@ considered the rightful property of some one or other of their daughters.")))
     '(0 0))
    ((ngram-probability (make-ngram-char-model 2 '("a")) (list #\Space #\a)) 1)
    ((ngram-probability (make-ngram-char-model 2 '("a")) (list #\z #\q)) 0)
-   "A grammar without the categories for unknown words parses no sentence"
-   "with an unknown word, as in the book; a grammar with no rules parses"
-   "nothing; a one-word sentence of a one-rule grammar has one parse, also"
-   "by search, while no words have none."
+   "An unknown word takes the open classes of the grammar, here Noun after"
+   "the article; a grammar without the categories for unknown words parses"
+   "no sentence with an unknown word, as in the book; a grammar with no"
+   "rules parses nothing; a one-word sentence of a one-rule grammar has one"
+   "parse, also by search, while no words have none."
    ((let ((g (copy-grammar *E0*)))
       (setf (grammar-unknown-word-cats g) nil)
       (chart-parses '(I smell a zorp) g))
     nil)
+   ((chart-parses '(I smell a zorp) *E0*)
+    '((S (NP (PRONOUN I)) (VP (VP (VERB SMELL)) (NP (ARTICLE A) (NOUN ZORP))))))
    ((setq run-grammar (let ((*grammar* *grammar*))
 			(grammar :lexicon '((Verb -> run)) :rules '((S -> Verb))))))
    ((chart-parses '(run) (let ((*grammar* *grammar*))
