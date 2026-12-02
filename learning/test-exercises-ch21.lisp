@@ -167,14 +167,15 @@
    :initial-state '(1 1)
    :terminal-states (list goal)))
 
-(defun ch21-policy-chain (mdp U)
+(defun ch21-policy-chain (mdp U &optional (states (ch21-grid-states)))
   "The passive MDP that follows the greedy policy for the utilities U."
   (let ((M (mdp-model mdp)) (R (mdp-rewards mdp)))
     (alists->mdp
-     (loop for s in (ch21-grid-states)
-	   when (gethash s M)
+     (loop for s in states
+	   when (and (gethash s M)
+		     (not (member s (mdp-terminal-states mdp) :test #'equal)))
 	     collect (list s (list 'no-op (transitions (dmax-choice s U M R) s M))))
-     (mapcar #'(lambda (s) (list s (gethash s R))) (ch21-grid-states))
+     (mapcar #'(lambda (s) (list s (gethash s R))) states)
      :initial-state '(1 1)
      :terminal-states (mdp-terminal-states mdp))))
 
@@ -237,6 +238,75 @@
 	       (setf (mdp-initial-state trial) (random-element starts))
 	       (ch21-run trial program 1)))
     U))
+
+(defun ch21-dot (theta features)
+  (loop for f in features for i from 0 sum (* (aref theta i) f)))
+
+(defun ch21-make-linear-learner (theta features alpha)
+  "A passive program of direct utility estimation with U(s) = THETA .
+  FEATURES(s): at the end of each trial THETA moves by Widrow-Hoff on the
+  reward-to-go of each state of the trial."
+  (let ((percepts nil))
+    #'(lambda (e)
+	(push e percepts)
+	(when (mdp-percept-terminalp e)
+	  (let ((to-go 0) (samples nil))
+	    ;; percepts is in reverse chronological order, samples in order
+	    (dolist (p percepts)
+	      (incf to-go (mdp-percept-reward p))
+	      (push (cons (mdp-percept-state p) to-go) samples))
+	    (dolist (sample samples)
+	      (let* ((f (funcall features (car sample)))
+		     (err (- (cdr sample) (ch21-dot theta f))))
+		(loop for x in f for i from 0
+		      do (incf (aref theta i) (* alpha err x))))))
+	  (setq percepts nil))
+	'no-op)))
+
+(defun ch21-due-errors (chain starts features)
+  "The mean absolute errors of the tabular and of the linear (step 0.05)
+  direct utility estimates w.r.t. the true utilities of the passive CHAIN,
+  and their mean gap, over the visited STARTS, after 300 trials from random
+  STARTS."
+  (let* ((true (value-determination (passive-policy (mdp-model chain))
+				    (copy-hash-table (mdp-rewards chain) #'identity)
+				    (mdp-model chain) (mdp-rewards chain)))
+	 (U (make-hash-table :test #'equal))
+	 (theta (make-array 3 :initial-element 0d0))
+	 (program (ch21-tee (make-passive-lms-learner U)
+			    (ch21-make-linear-learner theta features 0.05d0))))
+    (loop repeat 300
+	  do (let ((trial (copy-mdp chain)))
+	       (setf (mdp-initial-state trial) (random-element starts))
+	       (ch21-run trial program 1)))
+    (let ((seen (remove-if-not #'(lambda (s) (gethash s U)) starts)))
+      (flet ((mean (f) (/ (loop for s in seen sum (funcall f s)) (length seen)))
+	     (linear (s) (ch21-dot theta (funcall features s))))
+	(list (mean #'(lambda (s) (abs (- (gethash s U) (gethash s true)))))
+	      (mean #'(lambda (s) (abs (- (linear s) (gethash s true)))))
+	      (mean #'(lambda (s) (abs (- (linear s) (gethash s U))))))))))
+
+(defun ch21-scaled (s width height)
+  "The features (1, x, y) of the state S, scaled to [0, 1]."
+  (list 1d0 (/ (- (first s) 1) (float width 1d0))
+	(/ (- (second s) 1) (float height 1d0))))
+
+(defparameter *ch21-4x3-states*
+  '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1) (4 2) (4 3)))
+
+(defun ch21-all-due-errors ()
+  "The errors of CH21-DUE-ERRORS in the 10x10 world with the goal in the
+  corner and in the middle, and in the 4x3 world, with the optimal policies."
+  (append (mapcar #'(lambda (goal)
+		      (let ((mdp (ch21-grid-mdp goal)))
+			(ch21-due-errors (ch21-policy-chain mdp (value-iteration mdp))
+					 (remove goal (ch21-grid-states) :test #'equal)
+					 #'(lambda (s) (ch21-scaled s 9 9)))))
+		  '((10 10) (5 5)))
+	  (list (ch21-due-errors (ch21-policy-chain *4x3-mdp* (value-iteration *4x3-mdp*)
+						    *ch21-4x3-states*)
+				 (butlast *ch21-4x3-states* 2)
+				 #'(lambda (s) (ch21-scaled s 3 2))))))
 
 ;;; Policy search on the 4x3 world (exercise 21.11): a softmax policy over
 ;;; preferences THETA (a table keyed by (state action)), whose rollouts draw
@@ -499,6 +569,31 @@
      (list (ch21-fit (ch21-grid-states) (value-iteration corner) #'ch21-xy)
 	   (ch21-fit (ch21-grid-states) (value-iteration centre) #'ch21-xy)))
    (< (* 10 (first *)) (second *)))
+  "As in the community answer: the mean absolute errors (tabular, linear)"
+  "w.r.t. the true utilities after 300 trials, with the features (1, x, y)"
+  "scaled to [0, 1], in the 10x10 world with the goal in the corner and in"
+  "the middle, and in the 4x3 world"
+  ((progn (ch21-seed 7) (ch21-all-due-errors))
+   (destructuring-bind ((corner-tabular corner-linear corner-gap)
+			(middle-tabular middle-linear middle-gap)
+			(world-tabular world-linear world-gap)) *
+     (declare (ignore world-gap))
+     ;; U is about linear in x and y with the goal in the corner, not in the
+     ;; middle: there the linear estimates are better than the tabular ones
+     ;; and close to them, elsewhere worse
+     (and (< corner-linear corner-tabular)
+	  (> middle-linear middle-tabular)
+	  (> world-linear world-tabular)
+	  (< corner-gap (/ middle-gap 2))
+	  ;; the values of the SBCL generator with this seed; they cannot equal
+	  ;; those of aima-python, (0.044, 0.020), (0.030, 0.145) and (0.076,
+	  ;; 0.117)
+	  #+sbcl (approximately-equal
+		  (mapcar #'(lambda (e) (subseq e 0 2)) *)
+		  '((0.021091 0.013966254152520275d0)
+		    (0.024716714 0.1664935718139426d0)
+		    (0.029810479 0.10701821122232213d0))
+		  1d-12))))
 
   ;; 21-Reinforcement-Learning/ex_10
   "ch21-ex10: the true utilities of deterministic 10x10 worlds, and linear"
