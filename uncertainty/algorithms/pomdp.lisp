@@ -99,51 +99,66 @@
                                               (utility-of-belief U2 b))))
                         points)))
 
-(defun two-state-crossings (U)
-  "The probabilities b of the second state, in [0, 1], at which two of the
-  utility lines alpha_0 (1 - b) + alpha_1 b of the plans of U cross, with
-  0 and 1: where the upper envelope of U can bend."
-  (let ((points (list 0 1)))
-    (loop for (p . rest) on U
-          do (dolist (q rest)
-               (destructuring-bind (a0 a1) (car p)
-                 (destructuring-bind (c0 c1) (car q)
-                   (let ((slope (- (- a1 a0) (- c1 c0))))
-                     (unless (zerop slope)
-                       (let ((b (/ (- c0 a0) slope)))
-                         (when (< 0 b 1) (push b points)))))))))
-    (sort (remove-duplicates points :test #'=) #'<)))
+(defun two-state-envelope (U &optional (tolerance 1d-9))
+  "The plans of U on the upper envelope of their utility lines
+  alpha_0 + (alpha_1 - alpha_0) b, for b (the probability of the second
+  state) in [0, 1], from left to right, and the values of b where they
+  meet; a plan that is the best only on a piece shorter than TOLERANCE is
+  dropped, and so is a copy of a plan."
+  (flet ((slope (p) (- (second (car p)) (first (car p))))
+         (cross (p q) (/ (- (first (car p)) (first (car q)))
+                         (- (- (second (car q)) (first (car q)))
+                            (- (second (car p)) (first (car p)))))))
+    (let ((stack nil))
+      (dolist (p (sort (copy-list U) #'(lambda (p q)
+                                         (or (< (slope p) (slope q))
+                                             (and (= (slope p) (slope q))
+                                                  (> (first (car p)) (first (car q))))))))
+        (when (and stack (<= (abs (- (slope p) (slope (first stack)))) tolerance)
+                   (> (first (car p)) (+ (first (car (first stack))) tolerance)))
+          (pop stack))
+        (unless (and stack (<= (abs (- (slope p) (slope (first stack)))) tolerance))
+          (loop while (and (rest stack)
+                           (<= (cross (second stack) p)
+                               (+ (cross (second stack) (first stack)) tolerance)))
+                do (pop stack))
+          (push p stack)))
+      (setf stack (nreverse stack))
+      (loop while (and (rest stack) (<= (cross (first stack) (second stack)) tolerance))
+            do (pop stack))
+      (setf stack (reverse stack))
+      (loop while (and (rest stack) (>= (cross (second stack) (first stack)) (- 1 tolerance)))
+            do (pop stack))
+      (setf stack (nreverse stack))
+      (values stack (loop for (p q) on stack while q collect (cross p q))))))
 
-(defun two-state-envelope-points (U)
-  "Belief states, over two states, where every plan of the upper envelope of
-  U is the best: the ends of the segment and the middle of each piece."
-  (let ((crossings (two-state-crossings U)))
-    (mapcar #'(lambda (b) (list (- 1 b) b))
-            (append (list 0 1)
-                    (loop for (b c) on crossings while c collect (/ (+ b c) 2))))))
-
-(defun pomdp-value-iteration (pomdp epsilon &key (grid-size 20) (max-iterations 1000))
+(defun pomdp-value-iteration (pomdp epsilon &key (grid-size 20) (max-iterations 1000) exact)
   "Value iteration for POMDPs [Figure 17.16]: a utility function, as a set
   of conditional plans with their utility vectors, within EPSILON of the
-  optimal one.  With two states the dominated plans and the largest
-  difference are found exactly, from the crossings of the utility lines;
-  with more, on the belief states of a grid with GRID-SIZE divisions.  The
-  last utility function U' is returned rather than the U of the figure: by
-  the contraction property U' is within EPSILON of the optimal one, U only
+  optimal one on the belief states of a grid with GRID-SIZE divisions.  If
+  EXACT, for a POMDP with two states, the dominated plans and the largest
+  difference are found exactly, from the upper envelope of the utility
+  lines; of course, the number of plans can then grow exponentially with
+  the iterations, so that only a large EPSILON is practical.  The last
+  utility function U' is returned rather than the U of the figure: by the
+  contraction property U' is within EPSILON of the optimal one, U only
   within EPSILON / gamma."
-  (let* ((two (= (length (pomdp-states pomdp)) 2))
+  (let* ((two (and exact (= (length (pomdp-states pomdp)) 2)))
          (points (unless two (belief-grid (length (pomdp-states pomdp)) grid-size)))
          (gamma (pomdp-gamma pomdp))
          (U nil)
          (U2 (list (cons (mapcar (pomdp-reward pomdp) (pomdp-states pomdp)) nil))))
     (loop repeat max-iterations
           do (setf U U2
-                   U2 (let ((plans (pomdp-plans-backup pomdp U)))
-                        (remove-dominated-plans plans (if two (two-state-envelope-points plans) points))))
+                   U2 (if two
+                          (two-state-envelope (pomdp-plans-backup pomdp U))
+                        (remove-dominated-plans (pomdp-plans-backup pomdp U) points)))
           until (<= (* gamma (max-difference
                               U U2 (if two
                                        (mapcar #'(lambda (b) (list (- 1 b) b))
-                                               (two-state-crossings (append U U2)))
+                                               (append '(0 1)
+                                                       (nth-value 1 (two-state-envelope U))
+                                                       (nth-value 1 (two-state-envelope U2))))
                                      points)))
                     (* epsilon (- 1 gamma))))
     U2))

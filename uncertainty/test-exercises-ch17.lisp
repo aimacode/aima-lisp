@@ -783,10 +783,11 @@
                        one-step))
             (belief-grid 2 20)))
    t)
-  "As in the community answer, with epsilon = 1: U(1) - U(0) = 1, Go below"
-  "b = 0.5 and Stay above (b the probability of state 1), and the utilities"
-  "approach U(0) = 6.5897 and U(0.5) = 6.4826 within epsilon"
-  ((let ((U (pomdp-value-iteration ch17-blind-pomdp 1)))
+  "As in the community answer, with exact pruning and epsilon = 1:"
+  "U(1) - U(0) = 1, Go below b = 0.5 and Stay above (b the probability of"
+  "state 1), and the utilities approach U(0) = 6.5897 and U(0.5) = 6.4826"
+  "within epsilon"
+  ((let ((U (pomdp-value-iteration ch17-blind-pomdp 1 :exact t)))
      (flet ((best (b) (first (cdr (the-biggest #'(lambda (plan) (plan-utility (car plan) b)) U)))))
        (list (- (utility-of-belief U '(0 1)) (utility-of-belief U '(1 0)))
 	     (loop for i from 0 below 50 always (eq (best (list (- 1 (/ i 100)) (/ i 100))) 'go))
