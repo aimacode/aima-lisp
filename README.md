@@ -124,6 +124,7 @@ The table has one row per algorithm, in the order of the book, and the same rows
 | §9.5.5 | Paramodulation | [`paramodulate`](logic/algorithms/fol-resolution.lisp) | [`test-logic.lisp`](logic/test-logic.lisp) |
 | §9.5.6 | Subsumption | [`fol-subsumes?`](logic/algorithms/fol-resolution.lisp) | [`test-logic.lisp`](logic/test-logic.lisp) |
 | — | Unify-MM | [`unify-mm`](logic/algorithms/unify-mm.lisp) | [`test-logic.lisp`](logic/test-logic.lisp) |
+| — | Symbolic-Differentiation | [`diff`](logic/algorithms/diff.lisp), [`simp`](logic/algorithms/diff.lisp), [`d`](logic/algorithms/diff.lisp) | [`test-logic.lisp`](logic/test-logic.lisp) |
 | 11.1 | [AIR-CARGO-TRANSPORT-PROBLEM](https://github.com/aimacode/aima-pseudocode/blob/master/md/Air-Cargo-Transport-Problem.md) | [`make-air-cargo-problem`](planning/domains/air-cargo.lisp) | [`test-planning.lisp`](planning/test-planning.lisp) |
 | 11.2 | [SPARE-TIRE-PROBLEM](https://github.com/aimacode/aima-pseudocode/blob/master/md/Spare-Tire-Problem.md) | [`make-spare-tire-problem`](planning/domains/spare-tire.lisp) | [`test-planning.lisp`](planning/test-planning.lisp) |
 | 11.4 | [BLOCKS-WORLD](https://github.com/aimacode/aima-pseudocode/blob/master/md/Blocks-World.md) | [`make-blocks-world-problem`](planning/domains/blocks-world.lisp) | [`test-planning.lisp`](planning/test-planning.lisp) |
