@@ -491,7 +491,10 @@
 		   ch21-corner #'ch21-xy)
 	 (ch21-fit (loop for s being the hash-keys of ch21-centre collect s)
 		   ch21-centre #'ch21-xy))
-   (and (< (first *) (second *)) (equal * :pin)))
+   (and (< (first *) (second *))
+	;; the values of the SBCL generator with this seed; the book fixes no
+	;; outcome
+	(approximately-equal * '(0.002229123854861986d0 0.014551831800108335d0) 1d-12)))
   ((let ((corner (ch21-grid-mdp '(10 10))) (centre (ch21-grid-mdp '(5 5))))
      (list (ch21-fit (ch21-grid-states) (value-iteration corner) #'ch21-xy)
 	   (ch21-fit (ch21-grid-states) (value-iteration centre) #'ch21-xy)))
@@ -548,5 +551,23 @@
   "ch21-ex09: TD self-play learns a linear tic-tac-toe evaluation that"
   "never loses as X to the random player, from 3 seeds"
   ((mapcar #'ch21-self-play '(9 10 11))
-   (and (every #'ch21-self-play-ok-p *) (equal * :pin)))
+   (and (every #'ch21-self-play-ok-p *)
+	;; the weights and the games won, drawn and lost (as X, as O) by the
+	;; learned and the untrained player, with the SBCL generator and
+	;; these seeds; the book fixes no outcome
+	(approximately-equal
+	 *
+	 '((9 (0.06340573629588139d0 0.11888317769760512d0 0.4402360546202115d0
+	       -0.036686936082849265d0 0.44346542017353624d0 -0.08618283989144086d0
+	       0.07356614512010266d0 -1.3209220066470615d0)
+	    ((100 0 0) (86 14 0)) ((99 1 0) (73 19 8)))
+	   (10 (0.09039774829294919d0 0.08359695707786197d0 0.38813136507450846d0
+		-0.10387838013342465d0 0.4653315238241269d0 -0.10388002471754838d0
+		0.05503422302271917d0 -1.2433327003325212d0)
+	    ((100 0 0) (91 9 0)) ((94 3 3) (68 20 12)))
+	   (11 (0.06629794426249526d0 0.1099793738985447d0 0.3149045987815188d0
+		-0.11544227654776806d0 0.49286958526970837d0 -0.10286524307344738d0
+		0.06059843102288885d0 -1.234640783032577d0)
+	    ((100 0 0) (87 13 0)) ((91 6 3) (84 13 3))))
+	 1d-12)))
   )
