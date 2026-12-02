@@ -894,6 +894,12 @@
   "Kakuro: a single cell takes the sum of its clue, unless no digit fits."
   ((ac-solver (make-kakuro-csp '((* (3 nil)) ((nil 3) _)))) '(("X0101" . 3)))
   ((ac-solver (make-kakuro-csp '((* (4 nil)) ((nil 3) _)))) nil)
+  "A grid with no cell has no value to climb on, so the search signals an"
+  "error instead of returning a node."
+  ((handler-case (hill-climbing-search
+		  (make-peak-finding-problem :initial-state '(0 0) :grid nil))
+     (error () :error))
+   :error)
 
   "The polygon world of exercise 4.12: the geometry of a square obstacle,"
   "a move stopped by it, and the reward and teleport at the goal."
