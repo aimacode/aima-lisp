@@ -161,6 +161,17 @@
   ((cdcl-satisfiable "(A | A) ^ ~A") 'nil)
   ((cdcl-satisfiable "A | ~A") '((A . t)))
   ((cdcl-satisfiable pigeons) 'nil)
+  "Repeated literals and tautologies, in sentences and in clauses given"
+  "directly: (A | A | B) and (A | ~A) are satisfiable, (A | A) ^ ~A is not."
+  ((list (dpll-satisfiable "A | A | B") (dpll-satisfiable "A | ~A")
+	 (dpll-satisfiable "(A | A) ^ ~A") (cdcl-satisfiable "A | A | B"))
+   '(((A . t)) ((A . t)) nil ((A . t) (B . t))))
+  ((list (dpll-clauses-satisfiable '((A A B))) (dpll-clauses-satisfiable '((A (not A))))
+	 (dpll-clauses-satisfiable '((A A) ((not A)))))
+   '(((A . t)) ((A . t)) nil))
+  ((list (cdcl-clauses-satisfiable '((A A B))) (cdcl-clauses-satisfiable '((A (not A))))
+	 (cdcl-clauses-satisfiable '((A A) ((not A)))))
+   '(((A . t) (B . t)) ((A . t)) nil))
   ((setf sat-sentence3 "(A | B | C) ^ (~A | ~B) ^ (~B | ~C) ^ (A | C)
      ^ (D | ~A) ^ (~D | B)"))
   ((every #'(lambda (r)
