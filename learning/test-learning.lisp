@@ -584,6 +584,14 @@
   ((minimal-consistent-det '(((y . 1) (a . 1)) ((y . 1) (a . 0))) '(a) '(y 0 1)) nil)
   ((foil (xy-bindings '((anne peter))) nil '(parent ?x ?y) *family-facts*)
    '(((parent ?x ?y))))
+  "A single positive example (y = 0 is the positive class) that the"
+  "hypothesis misses is covered by a generalization of it; one that the"
+  "hypothesis covers leaves it as it is."
+  ((current-best-learning '(((y . 0) (a . 0))) '(((a . 1))) '((a 0 1)) '(y 0 1))
+   (and (not (eq * :fail))
+	(hypothesis-consistent? * '(((y . 0) (a . 0))) '(y 0 1))))
+  ((current-best-learning '(((y . 0) (a . 1))) '(((a . 1))) '((a 0 1)) '(y 0 1))
+   '(((a . 1))))
   "Zero iterations of EM and k-means keep the initial parameters (k-means"
   "draws its centers among the points), and"
   "Baum-Welch with no evidence keeps the model."
@@ -657,6 +665,12 @@
 		 (gethash 'a q)))
 	   (list #'make-exploring-tdq-learner #'make-exploring-sarsa-learner))
    (every #'(lambda (qa) (approximately-equal (mapcar #'cdr qa) '(4 4) 1e-6)) *))
+  "Direct utility estimation updates only at the end of a trial, so a"
+  "trial that has not ended leaves the utility of its state at 0."
+  ((let ((u (make-hash-table :test #'equal)))
+     (funcall (make-passive-lms-learner u) '(a -1 nil))
+     (list (gethash 'a u) (hash-table-count u)))
+   '(0 1))
   ((environment-step (funcall run-learner end-mdp
 			      (make-exploring-adp-learner '(go)) 3))
    3)
@@ -665,8 +679,9 @@
 			       '(go) (make-hash-table :test #'equal))
 			      3))
    3)
-  "Neural networks on one example; a perceptron with no epoch keeps its"
-  "weights; a unit with zero weights outputs sigmoid(0) = 1/2."
+  "Neural networks on one example; a perceptron, and a network trained by"
+  "back-propagation, with no epoch keep their weights; a unit with zero"
+  "weights outputs sigmoid(0) = 1/2."
   ((let ((a (learning-problem-attributes one-ex)) (g (learning-problem-goals one-ex)))
      (list (accuracy (perceptron-learning one-ex)
 		     #'(lambda (h1 e1) (nn-output h1 e1 a g)) (list ex1) g)
@@ -684,6 +699,16 @@
 	  (before (mapcar #'(lambda (u) (copy-list (unit-weights u))) (first net))))
      (nn-learning one-ex net #'perceptron-update :limit 0)
      (equal before (mapcar #'unit-weights (first net))))
+   t)
+  ((let* ((net (make-connected-nn '(2 2 1)))
+	  (weights #'(lambda ()
+		       (mapcar #'(lambda (layer)
+				   (mapcar #'(lambda (u) (copy-list (unit-weights u)))
+					   layer))
+			       net)))
+	  (before (funcall weights)))
+     (nn-learning one-ex net #'backprop-update :limit 0)
+     (equal before (funcall weights)))
    t)
   ((let ((net (make-connected-nn '(2 1))))
      (setf (unit-weights (first (first net))) (list 0 0 0))
