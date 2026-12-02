@@ -39,14 +39,23 @@
 ;;;; Convolution, Pooling and Batch Normalization (Section 21.3)
 
 (defun convolution-1d (input kernel &key (stride 1))
-  "The convolution of the list INPUT with the KERNEL of size l, at STRIDE:
-  z_i = sum_j kernel_j input_(s i + j), for the positions where the kernel
-  fits in the input."
-  (let ((n (length input)) (l (length kernel)))
-    (loop for start from 0 to (- n l) by stride
+  "The convolution of the list INPUT with the KERNEL of length l, as in
+  equation (21.8): z_i = sum_(j=1..l) k_j x_(j+i-(l+1)/2), for i = s, 2s,
+  ... up to the length n of INPUT, s being the STRIDE (so that with stride 1
+  there is one value for each input, and with stride 2 the values of figure
+  21.4).  As in the book (footnote 4 of chapter 21), the kernel is not
+  flipped, i.e., this is the cross-correlation of signal processing, and as
+  in figure 21.5 the input is padded with zeros, so that the kernel may also
+  be longer than the input; for an even l, (l+1)/2 is rounded down, so that
+  the kernel covers one element more to the right of x_i than to the left,
+  as the 'same' padding of the deep-learning libraries."
+  (let* ((x (coerce input 'vector)) (n (length x)) (l (length kernel))
+         (half (floor (+ l 1) 2)))
+    (loop for i from stride to n by stride
           collect (loop for k in kernel
-                        for x in (nthcdr start input)
-                        sum (* k x)))))
+                        for j from 1
+                        for p = (- (+ j i) half 1) ; 0-based index of x_(j+i-(l+1)/2)
+                        when (< -1 p n) sum (* k (aref x p))))))
 
 (defun pooling-1d (input size &key (stride 1) (combine #'max))
   "Pool the windows of SIZE elements of INPUT, at STRIDE, with COMBINE (MAX
