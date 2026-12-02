@@ -443,6 +443,24 @@
 	   (list #'no-restart #'luby #'glucose))
    '(t t t))
   ((cdcl-satisfiable 'false) nil)
+  "The constants True and False inside a sentence: False and A ^ False are"
+  "unsatisfiable, True, A | False, A | True and ~False are satisfiable."
+  ((mapcar #'->cnf '("A | False" "A | True" "~False")) '(A true true))
+  ((mapcar #'pl-sentence->clauses
+	   '("False" "True" "A & False" "A | False" "A | True" "~False"))
+   '((nil) nil ((A) nil) ((A)) nil nil))
+  ((mapcar #'(lambda (s) (and (dpll-satisfiable s) t))
+	   '("False" "True" "A & False" "A | False" "A | True" "~False"))
+   '(nil t nil t t t))
+  ((mapcar #'(lambda (s) (and (cdcl-satisfiable s) t))
+	   '("False" "True" "A & False" "A | False" "A | True" "~False"))
+   '(nil t nil t t t))
+  ((mapcar #'(lambda (s) (and (walksat (list s) :max-flips 100) t))
+	   '("False" "True" "A & False" "A | False" "A | True" "~False"))
+   '(nil t nil t t t))
+  ((mapcar #'(lambda (s) (not (pl-resolution s "False")))
+	   '("False" "True" "A & False" "A | False" "A | True" "~False"))
+   '(nil t nil t t t))
   "WalkSAT with only random moves (P = 1) or only greedy ones (P = 0)."
   ((walksat '("A ^ B" "A | C") :p 0) (pl-satisfies-p * "A ^ B"))
   ((walksat '("A ^ B" "A | C") :p 1) (pl-satisfies-p * "A ^ B"))
