@@ -97,6 +97,13 @@
    (csp-solution? csp *))
   ((setq csp (make-australia-csp)))
   ((backtracking-search csp :inference #'mac) (csp-solution? csp *))
+  "A CSP with no variables has a solution, the empty assignment, which the"
+  "second value tells from the failure of an unsatisfiable CSP."
+  ((multiple-value-list (backtracking-search (make-csp))) '(nil t))
+  ((multiple-value-list
+    (backtracking-search (make-csp :domains '((X 1) (Y 1)) :neighbors '((X Y) (Y X))
+				   :constraint-fn #'(lambda (a x b y) (declare (ignore a b)) (/= x y)))))
+   '(nil nil))
   ((setq csp (make-usa-csp)))
   ((backtracking-search csp :select-unassigned-variable #'mrv
 			:order-domain-values #'lcv :inference #'mac)
