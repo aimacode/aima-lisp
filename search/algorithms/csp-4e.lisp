@@ -260,8 +260,10 @@
 				 #'first-unassigned-variable)
 				(order-domain-values #'unordered-domain-values)
 				(inference #'no-inference))
-  "Backtracking search for a solution of CSP; return the assignment as an
-  alist, or nil if there is none. [Fig. 6.5]"
+  "Backtracking search for a solution of CSP [Fig. 6.5]: return the
+  assignment as an alist and T, or NIL and NIL if there is no solution.
+  The second value tells failure from the empty assignment, which is the
+  solution of a CSP with no variables (and, as an alist, is also NIL)."
   (let ((assignment (make-csp-assignment)))
     (labels
 	((backtrack ()
@@ -280,8 +282,9 @@
 		   (csp-restore csp removals))))
 	     (csp-unassign csp var assignment)
 	     nil)))
-      (when (backtrack)
-	(csp-assignment->alist csp assignment)))))
+      (if (backtrack)
+	  (values (csp-assignment->alist csp assignment) t)
+	(values nil nil)))))
 
 ;;;; Min-Conflicts [Fig. 6.9]
 
