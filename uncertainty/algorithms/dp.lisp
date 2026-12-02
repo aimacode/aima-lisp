@@ -6,18 +6,30 @@
 (defun value-iteration-policy (mdp)
   (optimal-policy (value-iteration mdp) (mdp-model mdp) (mdp-rewards mdp)))
 
+;;; The discount factor gamma [Section 17.1.2] of the functions below is 1
+;;; by default, which keeps the additive rewards of the 4x3 world of
+;;; Fig. 17.3; an undiscounted MDP needs terminal states that every policy
+;;; reaches (proper policies), or the utilities grow without bound.
+
+(defun check-discount (gamma)
+  "Signal an error unless the discount factor GAMMA is in [0, 1]."
+  (unless (and (realp gamma) (<= 0 gamma 1))
+    (error "The discount factor ~A is not in [0, 1]." gamma))
+  gamma)
+
 ;;; Given an environment model M, value iteration
 ;;; determine the values of states U.
-;;; Basic equation is U(i) <- r(i) + max_a sum_j  M(a,i,j)U(j)
+;;; Basic equation is U(i) <- r(i) + gamma max_a sum_j  M(a,i,j)U(j)
 ;;; where U(j) MUST be the old value not the new.
 
 (defun value-iteration (mdp &optional (Uold (copy-hash-table
 					     (mdp-rewards mdp) #'identity))
-			    &key (epsilon 0.000001)
+			    &key (epsilon 0.000001) (gamma 1)
 			    &aux (Unew (copy-hash-table Uold #'identity))
 			         (max-delta infinity) 
 				 (M (mdp-model mdp))
 				 (R (mdp-rewards mdp)))
+  (check-discount gamma)
   (do ()
       ((< max-delta epsilon) Unew)
     (setq max-delta 0)
@@ -27,12 +39,13 @@
 	 (unless (sink? s M)
 	   (setf (gethash s Unew)
 		 (+ (gethash s R)
-		    (if (gethash s M)
-			(apply #'max
-			       (mapcar
-				#'(lambda (a) (q-value a s Uold M R))
-				(actions s M)))
-		      0))))
+		    (* gamma
+		       (if (gethash s M)
+			   (apply #'max
+				  (mapcar
+				   #'(lambda (a) (q-value a s Uold M R))
+				   (actions s M)))
+			 0)))))
 	 (setq max-delta (max max-delta (abs (- (gethash s Unew) u)))))
      Uold)))
 
@@ -52,6 +65,7 @@
 
 (defun policy-iteration (mdp &optional (U (copy-hash-table
 					   (mdp-rewards mdp) #'identity))
+			     &key (gamma 1)
 			     &aux (M (mdp-model mdp))
 				  (R (mdp-rewards mdp))
 				  (P (optimal-policy U M R))
@@ -59,7 +73,7 @@
   (do ()
       (unchanged P)
     (setq unchanged t)
-    (setq U (value-determination P U M R))
+    (setq U (value-determination P U M R :gamma gamma))
     (maphash #'(lambda (s aplist) (declare (ignore aplist))
 		 (setq new (dmax-choice s U M R))
 		 (when (> (q-value new s U M R) 
@@ -70,18 +84,24 @@
 
 ;;; Given a fixed policy and a model, calculate the value of each state.
 ;;; This version does it by an iterative process similar to value iteration.
-;;; Basic equation is U(i) <- r(i) + sum_j  M(P(i),i,j)U(j)
+;;; Basic equation is U(i) <- r(i) + gamma sum_j  M(P(i),i,j)U(j)
 ;;; where U(j) MUST be the old value not the new.
 ;;; A better alternative is to set up the value equations and solve them
 ;;; using matrix methods.
 
 (defun value-determination (P Uold M R
-			    &key (epsilon 0.000001)
+			    &key (epsilon 0.000001) (gamma 1) k
 			    &aux Unew
-			         (max-delta infinity))
+			         (max-delta infinity) (updates 0))
+  "The utilities of the policy P, by updates that stop when no utility
+  changes by EPSILON or more; when K is given, by exactly K updates, the
+  simplified Bellman updates of modified policy iteration [Section 17.2.2],
+  so that K = 0 returns a copy of UOLD."
+  (check-discount gamma)
   (setf Unew (copy-hash-table Uold #'identity))
   (do ()
-      ((< max-delta epsilon) Unew)
+      ((if k (>= updates k) (< max-delta epsilon)) Unew)
+    (incf updates)
     (setq max-delta 0)
     (rotatef Uold Unew)
     (maphash 
@@ -89,9 +109,10 @@
 	 (unless (sink? s M)
 	   (setf (gethash s Unew)
 		 (+ (gethash s R)
-		    (if (gethash s M)
-			(q-value (caar (gethash s P)) s Uold M R)
-		      0))))
+		    (* gamma
+		       (if (gethash s M)
+			   (q-value (caar (gethash s P)) s Uold M R)
+			 0)))))
 	 (setq max-delta (max max-delta (abs (- (gethash s Unew) u)))))
      Uold)))
 

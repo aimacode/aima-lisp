@@ -8,9 +8,12 @@
 
 ;;; The table of utilities U may be passed in, to inspect it.  A new state
 ;;; starts with its reward as utility, as in Figure 22.2: it stays so for a
-;;; terminal state, which has no transitions to update it.
+;;; terminal state, which has no transitions to update it.  GAMMA is the
+;;; discount factor, 1 by default (see value-determination).
 
-(defun make-passive-adp-learner (&optional (U (make-hash-table :test #'equal)))
+(defun make-passive-adp-learner (&optional (U (make-hash-table :test #'equal))
+					   (gamma 1))
+  (check-discount gamma)
   (let ((percepts nil)
 	(N (make-hash-table :test #'equal))
 	(M (make-hash-table :test #'equal))
@@ -26,7 +29,8 @@
 			(gethash s R) (mdp-percept-reward e)))
 	  (incf (gethash s N))
 	  (update-passive-model s percepts M)
-	  (let ((new-U (value-determination (passive-policy M) U M R)))
+	  (let ((new-U (value-determination (passive-policy M) U M R
+					    :gamma gamma)))
 	    (maphash #'(lambda (state utility) (setf (gethash state U) utility))
 		     new-U))
 	  (when (mdp-percept-terminalp e)

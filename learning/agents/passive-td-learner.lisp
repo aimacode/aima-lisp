@@ -6,7 +6,11 @@
 
 (defvar *alpha* 1.0)     ;;; initial learning rate parameter
 
-(defun make-passive-td-learner (&optional (U (make-hash-table :test #'equal)))
+(defun make-passive-td-learner (&optional (U (make-hash-table :test #'equal))
+					  (gamma 1))
+  "A passive TD agent that updates U, with the discount factor GAMMA, 1 by
+  default (an undiscounted MDP needs terminal states that the agent reaches)."
+  (check-discount gamma)
   (let ((percepts nil)
 	(N (make-hash-table :test #'equal)))
     #'(lambda (e)
@@ -16,16 +20,17 @@
 		  (setf (gethash s N) 0
 			(gethash s U) 0))
 	  (incf (gethash s N))
-	  (td-update U e percepts N)
+	  (td-update U e percepts N gamma)
 	  (when (mdp-percept-terminalp e)
 		(setq percepts nil)))
 	'no-op)))
 
-(defun td-update (U e percepts N &aux (terminalp (mdp-percept-terminalp e))
+(defun td-update (U e percepts N &optional (gamma 1)
+			 &aux (terminalp (mdp-percept-terminalp e))
 		                      (j (mdp-percept-state e))
 		                      (r (mdp-percept-reward e)))
   ;; A terminal state averages its rewards; then the previous state i moves
-  ;; towards R(i) + U(j), as in Figure 22.4: its own reward, not that of j,
+  ;; towards R(i) + gamma U(j), as in Figure 22.4: its own reward, not that of j,
   ;; which would count the reward of a terminal state twice.
   (when terminalp
     (setf (gethash j U)
@@ -35,7 +40,8 @@
 	   (i (mdp-percept-state e2)))
       (incf (gethash i U)
 	    (* (current-alpha (gethash i N))
-	       (+ (mdp-percept-reward e2) (- (gethash j U) (gethash i U))))))))
+	       (+ (mdp-percept-reward e2)
+		  (- (* gamma (gethash j U)) (gethash i U))))))))
 
 
 

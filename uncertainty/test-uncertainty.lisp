@@ -614,6 +614,41 @@ probability ( a ) { table 0.3, 0.7; }"))
      (let ((u (value-iteration mdp)))
        (list (gethash '(1 1) u) (gethash '(4 2) u))))
    (and (< 0.99 (first *) 1.000001) (= (second *) -1)))
+  "A discount factor outside [0, 1] is rejected.  With gamma = 0.9 the"
+  "utilities of the 4x3 world (Fig. 17.3 has gamma = 1) are those of"
+  "aima-python's test within 0.002, the error of its looser stopping rule."
+  ((mapcar #'(lambda (gamma)
+	       (handler-case
+		   (progn (value-iteration *4x3-mdp*
+					   (copy-hash-table (mdp-rewards *4x3-mdp*)
+							    #'identity)
+					   :gamma gamma)
+			  :ok)
+		 (error () :error)))
+	   '(-0.1 1.5 1))
+   '(:error :error :ok))
+  ((handler-case (value-determination (make-hash-table) (make-hash-table)
+				      (make-hash-table) (make-hash-table)
+				      :gamma 2)
+     (error () :error))
+   :error)
+  ((let ((u (value-iteration *4x3-mdp*
+			     (copy-hash-table (mdp-rewards *4x3-mdp*) #'identity)
+			     :gamma 0.9)))
+     (mapcar #'(lambda (s) (gethash s u))
+	     '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1))))
+   (approximately-equal * '(0.2965 0.3985 0.5094 0.2540 0.6496
+			    0.3448 0.4864 0.7954 0.1299)
+			0.001))
+  "Policy evaluation with k = 0 simplified Bellman updates leaves U as it"
+  "is, and with k = 1 does one update [Section 17.2.2]."
+  ((let ((u (copy-hash-table (mdp-rewards chain-mdp) #'identity))
+	 (p (policy-iteration chain-mdp)))
+     (list (gethash 'a (value-determination p u (mdp-model chain-mdp)
+					    (mdp-rewards chain-mdp) :k 0))
+	   (gethash 'a (value-determination p u (mdp-model chain-mdp)
+					    (mdp-rewards chain-mdp) :k 1))))
+   '(-1 4))
   ((mapcar #'cadr (gethash '(4 3) (mdp-model *4x3-mdp*))) '(nil nil nil nil))
   ((let ((p (policy-iteration tie-mdp)))
      (gethash 'w (value-determination p (copy-hash-table (mdp-rewards tie-mdp)

@@ -665,6 +665,17 @@
 		 (gethash 'a q)))
 	   (list #'make-exploring-tdq-learner #'make-exploring-sarsa-learner))
    (every #'(lambda (qa) (approximately-equal (mapcar #'cdr qa) '(4 4) 1e-6)) *))
+  "With gamma = 0 the passive ADP and TD agents learn the immediate"
+  "reward as the utility: U(a) = R(a) = -1 and U(w) = R(w) = 5."
+  ((mapcar #'(lambda (make)
+	       (let ((u (make-hash-table :test #'equal)))
+		 (funcall run-learner chain-mdp (funcall make u 0) 50)
+		 (list (gethash 'a u) (gethash 'w u))))
+	   (list #'make-passive-adp-learner #'make-passive-td-learner))
+   (approximately-equal * '((-1 5) (-1 5)) 1e-6))
+  ((handler-case (make-passive-td-learner (make-hash-table :test #'equal) 1.5)
+     (error () :error))
+   :error)
   "Direct utility estimation updates only at the end of a trial, so a"
   "trial that has not ended leaves the utility of its state at 0."
   ((let ((u (make-hash-table :test #'equal)))
