@@ -55,7 +55,12 @@
   ((condorcet-winner '((a b c) (b c a) (c a b))) 'nil)
   "The Vickrey auction: the highest bidder pays the second highest bid."
   ((multiple-value-list (vickrey-auction '((ann . 10) (bob . 7) (cy . 12)))) '(cy 10))
-  ((multiple-value-list (vickrey-auction '((ann . 10)))) '(ann 10))
+  "A single bidder pays the reserve price, 0 by default, and a bid below"
+  "the reserve price is not taken."
+  ((multiple-value-list (vickrey-auction '((ann . 10)))) '(ann 0))
+  ((multiple-value-list (vickrey-auction '((ann . 10)) :reserve 4)) '(ann 4))
+  ((multiple-value-list (vickrey-auction '((ann . 10) (bob . 3)) :reserve 4)) '(ann 4))
+  ((multiple-value-list (vickrey-auction '((ann . 10)) :reserve 11)) '(nil nil))
   "The contract net awards each task to the cheapest bidder."
   ((contract-net '(paint wire) '(r1 r2)
                  #'(lambda (agent task)
@@ -86,8 +91,7 @@
   ((contract-net '(t1) '(r1 r2) #'(lambda (agent task) (declare (ignore agent task)) 5))
    '((t1 r1 . 5)))
   ((contract-net nil '(r1) #'(lambda (agent task) (declare (ignore agent task)) 5)) nil)
-  ((multiple-value-list (vickrey-auction '((ann . 10) (bob . 10))))
-   (and (member (first *) '(ann bob)) (= (second *) 10)))
+  ((multiple-value-list (vickrey-auction '((ann . 10) (bob . 10)))) '(ann 10))
   ((list (plurality-winner '((b a c))) (borda-winner '((b a c)))
          (condorcet-winner '((b a c))))
    '(b b b))

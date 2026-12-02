@@ -204,14 +204,20 @@
                 (cons task best)))
           tasks))
 
-(defun vickrey-auction (bids)
-  "A sealed-bid second-price auction: the highest bidder of the alist BIDS
-  of (bidder . bid) wins, and pays the second highest bid.  Returns the
-  winner and the price."
-  (let* ((ranked (sort (copy-list bids) #'> :key #'cdr))
-         (winner (first ranked)))
-    (values (car winner)
-            (cdr (or (second ranked) winner)))))
+(defun vickrey-auction (bids &key (reserve 0))
+  "A sealed-bid second-price auction (section 18.4): the highest bidder of
+  the alist BIDS of (bidder . bid) wins, and pays the second highest bid,
+  but never less than the RESERVE price of the seller; so a single bidder
+  pays the reserve price, 0 by default.  A bid below the reserve price is
+  not taken, and with no bid left there is no sale (NIL and NIL); between
+  equal highest bids the first bidder wins, and pays that same bid.
+  Returns the winner and the price."
+  (let ((ranked (stable-sort (remove-if #'(lambda (b) (< (cdr b) reserve)) (copy-list bids))
+                             #'> :key #'cdr)))
+    (if (null ranked)
+        (values nil nil)
+      (values (car (first ranked))
+              (max reserve (if (rest ranked) (cdr (second ranked)) reserve))))))
 
 ;;; A ballot is a list of candidates, from the most to the least preferred.
 
