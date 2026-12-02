@@ -4,8 +4,9 @@
 ;;;; Region-of-Interest Pooling and Histograms of Oriented Gradients
 
 ;;; A gray-scale image is a 2-D array of intensities, indexed by row and
-;;; column.  Outside the image, a pixel has the value of the nearest pixel
-;;; of the border.
+;;; column.  The filters of the edge detectors pad the image with zeros (see
+;;; CONVOLUTION-2D); the other functions give a pixel outside the image the
+;;; value of the nearest pixel of the border (see PIXEL).
 
 (defun image-from-rows (rows)
   "The image whose rows are the lists ROWS."
@@ -30,16 +31,24 @@
       (dotimes (j (array-dimension image 1))
         (setf (aref result i j) (funcall function i j))))))
 
-(defun filter-image (image kernel)
-  "The correlation of IMAGE with KERNEL, a square list of rows of odd size,
-  centered on each pixel."
-  (let ((r (floor (length kernel) 2)))
+(defun convolution-2d (image kernel)
+  "The convolution of IMAGE with KERNEL, a list of l1 rows of l2 numbers:
+  equation (21.8) along both dimensions, i.e.,
+  z_(r,c) = sum_(a,b) k_(a,b) x_(a+r-(l1+1)/2, b+c-(l2+1)/2), with the
+  conventions of CONVOLUTION-1D (the kernel not flipped, the image padded
+  with zeros, the result of the size of IMAGE, and the extra element of an
+  even side of the kernel below and to the right of the pixel)."
+  (let ((top (floor (- (length kernel) 1) 2))
+        (left (floor (- (length (first kernel)) 1) 2))
+        (rows (array-dimension image 0))
+        (columns (array-dimension image 1)))
     (map-image #'(lambda (i j)
                    (loop for row in kernel
-                         for di from (- r)
+                         for r from (- i top)
                          sum (loop for k in row
-                                   for dj from (- r)
-                                   sum (* k (pixel image (+ i di) (+ j dj))))))
+                                   for c from (- j left)
+                                   when (and (< -1 r rows) (< -1 c columns))
+                                     sum (* k (aref image r c)))))
                image)))
 
 ;;;; Edge Detection (Section 25.3.1)
@@ -53,14 +62,14 @@
 (defun gradient-edge-detector (image)
   "The magnitude of the intensity gradient at each pixel, from the Sobel
   derivatives (a smoothed derivative): edges are where it is large."
-  (let ((gx (filter-image image *sobel-x*))
-        (gy (filter-image image *sobel-y*)))
+  (let ((gx (convolution-2d image *sobel-x*))
+        (gy (convolution-2d image *sobel-y*)))
     (map-image #'(lambda (i j) (sqrt (+ (square (aref gx i j)) (square (aref gy i j)))))
                image)))
 
 (defun laplacian-edge-detector (image)
   "The absolute value of the Laplacian (second derivative) of IMAGE."
-  (let ((laplacian (filter-image image '((0 -1 0) (-1 4 -1) (0 -1 0)))))
+  (let ((laplacian (convolution-2d image '((0 -1 0) (-1 4 -1) (0 -1 0)))))
     (map-image #'(lambda (i j) (abs (aref laplacian i j))) image)))
 
 (defun edge-pixels (edge-image threshold)
