@@ -374,7 +374,11 @@
   "Convolution (Figure 21.4: kernel (+1 -1 +1), stride 2), pooling and batch"
   "normalization."
   ((convolution-1d '(5 6 6 2 5 6 5) '(1 -1 1) :stride 2) '(5 9 4))
-  ((convolution-1d '(1 2 3 4) '(1 1)) '(3 5 7))
+  "Equation (21.8): the kernel is not flipped, the input is padded with"
+  "zeros, and an even kernel covers one more element to the right"
+  ((convolution-1d '(1 2 3 4) '(1 1)) '(3 5 7 4))
+  ((convolution-1d '(1 2 3 4) '(1 0 -1)) '(-2 -2 -2 3))
+  ((convolution-1d '(1 2 3 4) '(1 -1)) '(-1 -1 -1 4))
   ((max-pooling-1d '(1 3 2 5 4) 2) '(3 3 5 5))
   ((average-pooling-1d '(1 3 2 6) 2 :stride 2) '(2 4))
   ((batch-normalize '(1 2 3) :epsilon 0) (approximately-equal * '(-1.2247 0 1.2247) 1e-4))
@@ -501,11 +505,12 @@
 						:max-iterations 1)))
    (approximately-equal * '((0.75 0.75)) 1e-6))
   "Pooling windows and kernels of size 1 are the identity; a kernel longer"
-  "than the input gives nothing; batch normalization of a constant"
-  "minibatch gives beta."
+  "than the input still gives one value for each input; batch"
+  "normalization of a constant minibatch gives beta."
   ((convolution-1d '(4 5 6) '(1)) '(4 5 6))
   ((max-pooling-1d '(4 5 6) 1) '(4 5 6))
-  ((convolution-1d '(1 2) '(1 1 1)) nil)
+  ((convolution-1d '(1 2) '(1 1 1)) '(3 3))
+  ((convolution-1d '(1 2 3) '(1 2 3 4 5)) '(26 20 14))
   ((batch-normalize '(5 5 5) :beta 2) (approximately-equal * '(2 2 2) 1e-9))
   "Zero epochs of gradient descent and Adam return the initial parameters."
   ((stochastic-gradient-descent line-gradient '(1 1) line :epochs 0) '(1 1))
