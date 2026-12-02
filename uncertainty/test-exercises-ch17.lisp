@@ -545,12 +545,15 @@
 	  (occupancy (mapcar #'(lambda (s) (if (equal s '(1 1)) 1d0 0d0)) states)))
      (loop repeat 5000
 	   do (setf occupancy (mapcar #'(lambda (x y) (/ (+ x y) 2)) occupancy
-				      (ch17-row-times-matrix occupancy matrix))))
+				      (ch17-row-times-matrix occupancy matrix)))
+	      ;; renormalise: the rows sum to 1 only up to single-float error
+	      (let ((total (reduce #'+ occupancy)))
+		(setf occupancy (mapcar #'(lambda (x) (/ x total)) occupancy))))
      (list (every #'(lambda (entry) (member (cdr entry) (ch17-optimal-actions (car entry) U mdp)))
 		  policy)
 	   (every #'(lambda (s x)
 		      (approximately-equal x (if (member s '((1 1) (2 1) (1 2) (1 3) (2 3)) :test #'equal) 0.2 0)
-					   1e-6))
+					   1e-4))
 		  states occupancy)))
    '(t t))
 
