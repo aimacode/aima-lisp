@@ -72,6 +72,108 @@
                                           maximize (payoff-entry payoff2 i k))))
                         collect (list i j)))))
 
+;;; Mixed equilibria of a general-sum game are found by support
+;;; enumeration, which solves small linear systems: on rational payoffs the
+;;; arithmetic is exact.
+
+(defun solve-linear-equations (a b)
+  "The solution x of the square system A x = B, by Gaussian elimination with
+  partial pivoting, or NIL if A is singular."
+  (let* ((n (length a))
+         (m (make-array (list n (+ n 1)))))
+    (loop for row in a for bi in b for i from 0
+          do (loop for x in row for j from 0 do (setf (aref m i j) x))
+             (setf (aref m i n) bi))
+    (dotimes (col n)
+      (let ((pivot (loop with best = col
+                         for i from col below n
+                         when (> (abs (aref m i col)) (abs (aref m best col)))
+                           do (setf best i)
+                         finally (return best))))
+        (when (< (abs (aref m pivot col)) 1e-12)
+          (return-from solve-linear-equations nil))
+        (dotimes (j (+ n 1))
+          (rotatef (aref m col j) (aref m pivot j)))
+        (loop for i from (+ col 1) below n
+              do (let ((factor (/ (aref m i col) (aref m col col))))
+                   (dotimes (j (+ n 1))
+                     (decf (aref m i j) (* factor (aref m col j))))))))
+    (let ((x (make-list n :initial-element 0)))
+      (loop for i from (- n 1) downto 0
+            do (setf (nth i x)
+                     (/ (- (aref m i n)
+                           (loop for j from (+ i 1) below n
+                                 sum (* (aref m i j) (nth j x))))
+                        (aref m i i))))
+      x)))
+
+(defun k-subsets (list k)
+  "The subsets of LIST with K elements, in lexicographic order of positions."
+  (cond ((= k 0) (list nil))
+        ((null list) nil)
+        (t (append (mapcar #'(lambda (s) (cons (first list) s))
+                           (k-subsets (rest list) (- k 1)))
+                   (k-subsets (rest list) k)))))
+
+(defun indifferent-mix (payoff rows cols)
+  "The mix over COLS that makes the player of the matrix PAYOFF indifferent
+  among ROWS, and that player's payoff, or NIL if there is none: the
+  solution of sum_j PAYOFF[i][j] y_j = u for i in ROWS, sum_j y_j = 1."
+  (let* ((k (length rows))
+         (solution (solve-linear-equations
+                    (append (mapcar #'(lambda (i)
+                                        (append (mapcar #'(lambda (j) (payoff-entry payoff i j))
+                                                        cols)
+                                                (list -1)))
+                                    rows)
+                            (list (append (make-list k :initial-element 1) (list 0))))
+                    (append (make-list k :initial-element 0) (list 1)))))
+    (when solution
+      (values (butlast solution) (car (last solution))))))
+
+(defun mixed-nash-equilibria (payoff1 payoff2 &optional (tolerance 1e-9))
+  "The Nash equilibria, in mixed strategies, of the two-player general-sum
+  game with the payoff matrices PAYOFF1 and PAYOFF2, by support
+  enumeration [Section 18.2.1].  For each pair of supports I and J of the
+  same size, the column strategy y on J must make the row player
+  indifferent among the rows of I, and the row strategy x on I must make
+  the column player indifferent among the columns of J; the solution of
+  these linear systems is an equilibrium if x and y are positive on I and
+  J and no row (column) outside I (J) pays more.  Every equilibrium of a
+  nondegenerate game, where a strategy with k pure strategies in its
+  support has at most k pure best responses, has supports of the same size,
+  and so is found; in a degenerate game the equilibria are found only at
+  the extreme points of the sets where they lie.  Returns a list of (x y),
+  the mixed strategies as lists of probabilities, the pure equilibria
+  included."
+  (let* ((m (length payoff1))
+         (n (length (first payoff1)))
+         (payoff2-by-column (transpose payoff2))
+         (equilibria nil))
+    (loop for k from 1 to (min m n)
+          do (dolist (rows (k-subsets (iota m) k))
+               (dolist (cols (k-subsets (iota n) k))
+                 (multiple-value-bind (y-cols u) (indifferent-mix payoff1 rows cols)
+                   (multiple-value-bind (x-rows w)
+                       (indifferent-mix payoff2-by-column cols rows)
+                     (when (and y-cols x-rows
+                                (every #'(lambda (p) (> p tolerance)) y-cols)
+                                (every #'(lambda (p) (> p tolerance)) x-rows))
+                       (let ((x (loop for i below m
+                                      collect (let ((r (position i rows)))
+                                                (if r (nth r x-rows) 0))))
+                             (y (loop for j below n
+                                      collect (let ((c (position j cols)))
+                                                (if c (nth c y-cols) 0)))))
+                         ;; no pure strategy outside the supports pays more
+                         (when (and (loop for row in payoff1
+                                          always (<= (dot-product row y) (+ u tolerance)))
+                                    (loop for column in payoff2-by-column
+                                          always (<= (dot-product x column)
+                                                     (+ w tolerance))))
+                           (push (list x y) equilibria)))))))))
+    (nreverse equilibria)))
+
 ;;; A zero-sum game is solved by linear programming.  With the payoffs
 ;;; shifted to be positive, the column player's optimal strategy is q / sum q
 ;;; for the solution q of: maximize sum q_j subject to A q <= 1, q >= 0; the
@@ -144,6 +246,33 @@
               (mapcar #'(lambda (pi-i) (/ pi-i total)) p)
               (mapcar #'(lambda (q-j) (/ q-j total)) q)))))
 
+;;;; Extensive-Form Games [Section 18.2.4]
+
+;;; A finite game of perfect information is a tree: a leaf is the list of
+;;; the payoffs, one per player (the players are numbered from 0), and a
+;;; decision node is (player (action . subtree) ...), where PLAYER chooses
+;;; the action.
+
+(defun backward-induction (tree &optional history)
+  "Solve the game TREE by backward induction: at each node the player picks
+  the action whose subtree gives it the largest payoff (the first such
+  action, on ties), so that the choices make up a subgame-perfect
+  equilibrium.  Returns the payoffs of the equilibrium and the strategy, an
+  alist that maps the history of each decision node (the list of the
+  actions that lead to it from the root) to the action chosen there."
+  (if (every #'numberp tree)
+      (values tree nil)
+    (let ((player (first tree))
+          (best-action nil) (best-payoffs nil) (strategy nil))
+      (loop for (action . subtree) in (rest tree)
+            do (multiple-value-bind (payoffs substrategy)
+                   (backward-induction subtree (append history (list action)))
+                 (setf strategy (append strategy substrategy))
+                 (when (or (null best-payoffs)
+                           (> (nth player payoffs) (nth player best-payoffs)))
+                   (setf best-action action best-payoffs payoffs))))
+      (values best-payoffs (cons (cons history best-action) strategy)))))
+
 ;;;; Cooperative Game Theory (Section 18.3)
 
 ;;; A cooperative game has a list of players and a characteristic function
@@ -187,6 +316,35 @@
     (and (<= (abs (- (share players) (funcall v players))) tolerance)
          (every #'(lambda (c) (>= (share c) (- (funcall v c) tolerance)))
                 (coalitions players)))))
+
+(defun core-point (players v)
+  "A payoff alist of (player . share) in the core of the cooperative game
+  (PLAYERS, V), or NIL if the core is empty [Section 18.3.2].  The core is
+  the polytope x(N) = v(N), x(C) >= v(C) for every coalition C, bounded
+  since x_i >= v({i}); if it is not empty it has a vertex, where x(N) = v(N)
+  and n - 1 other constraints, with independent rows, hold as equalities.
+  The vertices are enumerated by solving those systems, exactly on rational
+  values, and the first solution in the core is returned; this takes
+  (2^n - 2 choose n - 1) systems, few for the handful of players of the
+  examples, where a linear program would be the method for many."
+  (let* ((n (length players))
+         (row (lambda (c) (mapcar #'(lambda (i) (if (member i c) 1 0)) players)))
+         (proper (remove-if #'(lambda (c) (or (null c) (= (length c) n)))
+                            (coalitions players))))
+    (dolist (tight (k-subsets proper (- n 1)) nil)
+      (let ((x (solve-linear-equations
+                (mapcar row (cons players tight))
+                (mapcar v (cons players tight)))))
+        (when x
+          (let ((payoff (mapcar #'cons players x)))
+            (when (in-core? players v payoff)
+              (return payoff))))))))
+
+(defun core-empty? (players v)
+  "Is the core of the cooperative game (PLAYERS, V) empty, i.e., does every
+  division of v(N) leave some coalition that would be better off on its
+  own?"
+  (null (core-point players v)))
 
 ;;;; Making Collective Decisions (Section 18.4)
 
