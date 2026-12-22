@@ -130,10 +130,10 @@
                               (let ((z (loop for v in others for i from 0
                                              when (logbitp i mask) collect v)))
                                 (or (not (d-separated? x y z bn))
-                                    (loop for values in (all-assignments (cons y z))
+                                    (loop for vals in (all-assignments (cons y z))
                                           always
-                                          (let* ((ez (mapcar #'cons z (rest values)))
-                                                 (eyz (extend-event ez y (first values))))
+                                          (let* ((ez (mapcar #'cons z (rest vals)))
+                                                 (eyz (extend-event ez y (first vals))))
                                             (or (zerop (enumerate-all (bayes-net-nodes bn) eyz))
                                                 (approximately-equal
                                                  (enumeration-ask x eyz bn)
@@ -154,6 +154,36 @@
   ((forward-backward *umbrella-hmm* '(t nil t nil t))
    (approximately-equal * '((0.7177 0.2823) (0.2324 0.7676) (0.6072 0.3928)
                             (0.2324 0.7676) (0.7177 0.2823)) 1e-4))
+  "The likelihood of the evidence (Section 14.2.1): the unnormalized"
+  "message after day 1 is <0.45, 0.1>, its prediction <0.345, 0.205>, and"
+  "the umbrella of day 2 weights it to <0.3105, 0.041>."
+  ((forward-likelihood *umbrella-hmm* nil) (approximately-equal * 1 1e-6))
+  ((forward-likelihood *umbrella-hmm* '(t)) (approximately-equal * 0.55 1e-6))
+  ((forward-likelihood *umbrella-hmm* '(t t)) (approximately-equal * 0.3515 1e-6))
+  "The likelihoods of all the evidence lists of a given length sum to 1,"
+  "and each is the sum over the hidden sequences of the joint probability."
+  ((labels ((sequences (domain n)
+              (if (= n 0)
+                  (list nil)
+                (mapcan #'(lambda (s) (mapcar #'(lambda (v) (cons v s)) domain))
+                        (sequences domain (- n 1))))))
+     (and (loop for n from 1 to 4
+                always (approximately-equal
+                        (reduce #'+ (mapcar #'(lambda (ev) (forward-likelihood *umbrella-hmm* ev))
+                                            (sequences '(t nil) n)))
+                        1 1e-5))
+          (let ((ev '(t t nil t)))
+            (approximately-equal
+             (forward-likelihood *umbrella-hmm* ev)
+             (loop for x in (sequences '(0 1) (+ (length ev) 1))
+                   sum (let ((p (nth (first x) (hmm-prior *umbrella-hmm*))))
+                         (loop for e in ev
+                               for (i j) on x
+                               do (setf p (* p (nth j (nth i (hmm-transition *umbrella-hmm*)))
+                                             (nth j (hmm-sensor-vector *umbrella-hmm* e)))))
+                         p))
+             1e-6))))
+   *)
   "Fixed-lag smoothing (Figure 14.6) with lag 2 gives P(X_t-2 | e_1:t)."
   ((mapcar (make-fixed-lag-smoother *umbrella-hmm* 2) '(t nil t nil t))
    (approximately-equal * '(nil nil (0.7251 0.2749) (0.2259 0.7741)
