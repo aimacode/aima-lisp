@@ -86,6 +86,26 @@
                          1e-6))
    ((cyk-best-parse '(robot the is good) *e-prob-chomsky*) 'nil)
    ((subspans 3) '((0 0 1) (1 1 2) (0 0 2) (0 1 2)))
+   "The inside algorithm (Section 23.3): a sentence with one parse tree has"
+   "the probability of CYK-PARSE; a grammar not in CNF is converted first,"
+   "and the sentence he is has the only parse S -> NP VP, NP -> Pronoun,"
+   "VP -> Verb."
+   ((inside-probability '(the robot is good) *e-prob-chomsky*)
+    (and (approximately-equal * (nth-value 1 (cyk-best-parse '(the robot is good)
+                                                             *e-prob-chomsky*))
+                              1e-6)
+         (approximately-equal * (* 1 (* 0.6 0.5 0.4) (* 0.5 0.5 0.5)) 1e-6)))
+   ((inside-probability '(he is) *e-prob*)
+    (approximately-equal (/ * (* 0.6 (* 0.2 0.3) (* 0.3 0.5))) 1 1e-4))
+   "The PP attaches to the VP or to the NP: the probability is the sum of"
+   "the two trees; a sentence that the grammar does not generate has 0."
+   ((inside-probability '(he is the robot in the fence) *e-prob*)
+    (let* ((he (* 0.2 0.3)) (is (* 0.3 0.5)) (the-robot (* 0.15 0.5 0.4))
+           (pp (* 1 0.3 (* 0.15 0.5 0.2)))
+           (vp-attachment (* 0.15 (* 0.2 is the-robot) pp))
+           (np-attachment (* 0.2 is (* 0.15 the-robot pp))))
+      (approximately-equal (/ * (* 0.6 he (+ vp-attachment np-attachment))) 1 1e-4)))
+   ((inside-probability '(is he) *e-prob*) (zerop *))
    "The treebank tree of Figure 23.8: its words, and the antecedents of its traces."
    ((format nil "~{~A~^ ~}" (tree-words *sentence-tree*))
     "Her eyes were glazed as if she did n't hear or even see him .")
