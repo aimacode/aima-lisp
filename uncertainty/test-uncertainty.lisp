@@ -455,6 +455,15 @@
                         1e-4))
   ((enumeration-ask 'wet nil weather-net)
    (approximately-equal * '((t . 0.28) (nil . 0.72)) 1e-6))
+  "Variable elimination sums the three values of the weather out, or keeps"
+  "them for a query on it, as enumeration does."
+  ((list (elimination-ask 'weather '((wet . t)) weather-net)
+         (elimination-ask 'wet nil weather-net)
+         (elimination-ask 'wet nil weather-net :order '(weather)))
+   (approximately-equal * (list (enumeration-ask 'weather '((wet . t)) weather-net)
+                                (enumeration-ask 'wet nil weather-net)
+                                (enumeration-ask 'wet nil weather-net))
+                        1e-6))
   "The burglary network in BIF gives the same answer as Figure 13.2:"
   ((setq bif-net (read-bif "network burglary { }
 variable Burglary { type discrete [ 2 ] { True, False }; }
