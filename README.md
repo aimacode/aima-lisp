@@ -151,11 +151,14 @@ The table has one row per algorithm, in the order of the book, and the same rows
 | 13.17 | [REJECTION-SAMPLING](https://github.com/aimacode/aima-pseudocode/blob/master/md/Rejection-Sampling.md) | [`rejection-sampling`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 13.18 | [LIKELIHOOD-WEIGHTING](https://github.com/aimacode/aima-pseudocode/blob/master/md/Likelihood-Weighting.md) | [`likelihood-weighting`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 13.20 | [GIBBS-ASK](https://github.com/aimacode/aima-pseudocode/blob/master/md/Gibbs-Ask.md) | [`gibbs-ask`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
+| §13.2.1 | D-Separation | [`d-separated?`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
+| §13.2.1 | Markov-Blanket | [`markov-blanket`](uncertainty/algorithms/bayes-nets.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | §13.2.3 | Hybrid-Bayesian-Network | [`hybrid-bayes-net`](uncertainty/algorithms/hybrid-bayes-nets.lisp), [`hybrid-bn-probability`](uncertainty/algorithms/hybrid-bayes-nets.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | — | Read-BIF | [`read-bif`](uncertainty/algorithms/read-bif.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 14.4 | [FORWARD-BACKWARD](https://github.com/aimacode/aima-pseudocode/blob/master/md/Forward-Backward.md) | [`forward-backward`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 14.6 | [FIXED-LAG-SMOOTHING](https://github.com/aimacode/aima-pseudocode/blob/master/md/Fixed-Lag-Smoothing.md) | [`make-fixed-lag-smoother`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 14.17 | [PARTICLE-FILTERING](https://github.com/aimacode/aima-pseudocode/blob/master/md/Particle-Filtering.md) | [`particle-filtering`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
+| §14.2.1 | HMM-Likelihood | [`forward-likelihood`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | §14.2.3 | Viterbi | [`hmm-viterbi`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | §14.4 | Kalman-Filter | [`kalman-filter`](uncertainty/algorithms/hmm.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | §14.5.3 | DBN-Unrolling | [`dbn-unroll`](uncertainty/algorithms/dbn.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
@@ -166,7 +169,7 @@ The table has one row per algorithm, in the order of the book, and the same rows
 | 15.15 | [GENERATE-MARKOV-LETTERS](https://github.com/aimacode/aima-pseudocode/blob/master/md/generate-markov-letters.md) | [`generate-markov-letters`](uncertainty/algorithms/oupm.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 16.9 | [INFORMATION-GATHERING-AGENT](https://github.com/aimacode/aima-pseudocode/blob/master/md/Information-Gathering-Agent.md) | [`make-information-gathering-agent`](uncertainty/agents/decision-agents.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | §16.5 | Decision-Network | [`decision-network`](uncertainty/algorithms/decision-networks.lisp), [`decision-network-best-action`](uncertainty/algorithms/decision-networks.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
-| 17.6 | [VALUE-ITERATION](https://github.com/aimacode/aima-pseudocode/blob/master/md/Value-Iteration.md) | [`value-iteration`](uncertainty/algorithms/dp.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
+| 17.6 | [VALUE-ITERATION](https://github.com/aimacode/aima-pseudocode/blob/master/md/Value-Iteration.md) | [`value-iteration`](uncertainty/algorithms/dp.lisp), [`value-iteration-sequence`](uncertainty/algorithms/dp.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 17.9 | [POLICY-ITERATION](https://github.com/aimacode/aima-pseudocode/blob/master/md/Policy-Iteration.md) | [`policy-iteration`](uncertainty/algorithms/dp.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | 17.16 | [POMDP-VALUE-ITERATION](https://github.com/aimacode/aima-pseudocode/blob/master/md/POMDP-Value-Iteration.md) | [`pomdp-value-iteration`](uncertainty/algorithms/pomdp.lisp) | [`test-uncertainty.lisp`](uncertainty/test-uncertainty.lisp) |
 | §17.1 | Sequential-Decision-Environment | [`*4x3-mdp*`](uncertainty/domains/4x3-mdp.lisp) | [`test-learning.lisp`](learning/test-learning.lisp) |
@@ -176,9 +179,11 @@ The table has one row per algorithm, in the order of the book, and the same rows
 | §18.2.1 | Dominant-Strategy | [`dominant-strategy`](multiagent/algorithms/game-theory.lisp), [`dominates?`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
 | §18.2.1 | Iterated-Dominance | [`iterated-dominance`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
 | §18.2.1 | Pure-Nash-Equilibria | [`pure-nash-equilibria`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
+| §18.2.1 | Mixed-Nash-Equilibria | [`mixed-nash-equilibria`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
 | §18.2.1 | Zero-Sum-Game | [`solve-zero-sum-game`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
+| §18.2.4 | Backward-Induction | [`backward-induction`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
 | §18.3.2 | Shapley-Value | [`shapley-value`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
-| §18.3.2 | Core | [`in-core?`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
+| §18.3.2 | Core | [`in-core?`](multiagent/algorithms/game-theory.lisp), [`core-point`](multiagent/algorithms/game-theory.lisp), [`core-empty?`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
 | §18.4.1 | Contract-Net-Protocol | [`contract-net`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
 | §18.4.2 | Vickrey-Auction | [`vickrey-auction`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
 | §18.4.3 | Voting | [`plurality-winner`](multiagent/algorithms/game-theory.lisp), [`borda-winner`](multiagent/algorithms/game-theory.lisp), [`condorcet-winner`](multiagent/algorithms/game-theory.lisp) | [`test-multiagent.lisp`](multiagent/test-multiagent.lisp) |
@@ -229,6 +234,7 @@ The table has one row per algorithm, in the order of the book, and the same rows
 | §23.1.3 | N-Gram-Char-Model | [`make-ngram-char-model`](language/algorithms/ngrams.lisp) | [`test-language.lisp`](language/test-language.lisp) |
 | §23.3 | Chart-Parse | [`chart-parse`](language/algorithms/chart-parse.lisp) | [`test-language.lisp`](language/test-language.lisp) |
 | §23.3 | Parsing-As-Search | [`astar-search-parsing`](language/algorithms/parsing-search.lisp), [`beam-search-parsing`](language/algorithms/parsing-search.lisp) | [`test-language.lisp`](language/test-language.lisp) |
+| §23.3 | Inside-Algorithm | [`inside-probability`](language/algorithms/cyk-parse.lisp) | [`test-language.lisp`](language/test-language.lisp) |
 | §23 | IR-System | [`make-ir-system`](language/algorithms/information-retrieval.lisp) | [`test-language.lisp`](language/test-language.lisp) |
 | — | Shift-Decoder | [`shift-decode`](language/algorithms/decoders.lisp), [`shift-encode`](language/algorithms/decoders.lisp) | [`test-language.lisp`](language/test-language.lisp) |
 | — | Permutation-Decoder | [`permutation-decode`](language/algorithms/decoders.lisp) | [`test-language.lisp`](language/test-language.lisp) |
