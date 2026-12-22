@@ -347,6 +347,18 @@
   "Tests of the exercises of chapter 25"
   ("robotics" / "test-exercises-ch25"))
 
+(def-aima-system exercises-ch4e5 (search)
+  "Tests of the exercises new in the 4th edition, chapter 5"
+  ("search" / "test-exercises-ch4e5"))
+
+(def-aima-system exercises-ch4e6 (search)
+  "Tests of the exercises new in the 4th edition, chapter 6"
+  ("search" / "test-exercises-ch4e6"))
+
+(def-aima-system exercises-ch4e7 (logic)
+  "Tests of the exercises new in the 4th edition, chapter 7"
+  ("logic" / "test-exercises-ch4e7"))
+
 (def-aima-system exercises ()
   "Tests of the exercises of the book, one system per chapter"
   exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
@@ -354,7 +366,8 @@
   exercises-ch10 exercises-ch11 exercises-ch12 exercises-ch13 exercises-ch14
   exercises-ch15 exercises-ch16 exercises-ch17 exercises-ch18
   exercises-ch19 exercises-ch20 exercises-ch21 exercises-ch22
-  exercises-ch23 exercises-ch24 exercises-ch25)
+  exercises-ch23 exercises-ch24 exercises-ch25
+  exercises-ch4e5 exercises-ch4e6 exercises-ch4e7)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
