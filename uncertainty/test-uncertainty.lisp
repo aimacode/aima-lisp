@@ -59,6 +59,54 @@
   ((gibbs-ask 'cloudy '((rain . t)) *sprinkler-net* 10000)
    (approximately-equal * '((t . 0.8) (nil . 0.2)) 0.05))
 
+  "The Markov blanket [Section 13.2.1]: the alarm screens the burglary from"
+  "the calls, and Rain is in the blanket of Sprinkler as the other parent"
+  "of WetGrass."
+  ((markov-blanket 'alarm *burglary-net*) '(burglary earthquake johncalls marycalls))
+  ((markov-blanket 'burglary *burglary-net*) '(earthquake alarm))
+  ((markov-blanket 'johncalls *burglary-net*) '(alarm))
+  ((markov-blanket 'sprinkler *sprinkler-net*) '(cloudy rain wetgrass))
+  "D-separation: the causes of the alarm are independent until it, or a"
+  "call it makes, is observed; Sprinkler and Rain have the common cause"
+  "Cloudy and the common effect WetGrass."
+  ((d-separated? 'burglary 'earthquake nil *burglary-net*) t)
+  ((d-separated? 'burglary 'earthquake 'alarm *burglary-net*) nil)
+  ((d-separated? 'burglary 'earthquake '(marycalls) *burglary-net*) nil)
+  ((d-separated? 'johncalls 'marycalls nil *burglary-net*) nil)
+  ((d-separated? 'johncalls 'marycalls 'alarm *burglary-net*) t)
+  ((d-separated? '(burglary earthquake) '(johncalls marycalls) 'alarm *burglary-net*) t)
+  ((d-separated? 'sprinkler 'rain nil *sprinkler-net*) nil)
+  ((d-separated? 'sprinkler 'rain 'cloudy *sprinkler-net*) t)
+  ((d-separated? 'sprinkler 'rain '(cloudy wetgrass) *sprinkler-net*) nil)
+  ((d-separated? 'cloudy 'wetgrass '(sprinkler rain) *sprinkler-net*) t)
+  "Whenever X and Y are d-separated by Z, P(X | y, z) = P(X | z) for all"
+  "the values of positive probability, on both networks."
+  ((every
+    #'(lambda (bn)
+        (let ((variables (bn-variables bn)))
+          (loop for (x . later) on variables
+                always
+                (loop for y in later
+                      always
+                      (let ((others (remove-if #'(lambda (v) (member v (list x y)))
+                                               variables)))
+                        (loop for mask below (expt 2 (length others))
+                              always
+                              (let ((z (loop for v in others for i from 0
+                                             when (logbitp i mask) collect v)))
+                                (or (not (d-separated? x y z bn))
+                                    (loop for values in (all-assignments (cons y z))
+                                          always
+                                          (let* ((ez (mapcar #'cons z (rest values)))
+                                                 (eyz (extend-event ez y (first values))))
+                                            (or (zerop (enumerate-all (bayes-net-nodes bn) eyz))
+                                                (approximately-equal
+                                                 (enumeration-ask x eyz bn)
+                                                 (enumeration-ask x ez bn)
+                                                 1e-5))))))))))))
+    (list *burglary-net* *sprinkler-net*))
+   *)
+
   "Temporal models (Chapter 14) on the umbrella world: filtering and"
   "smoothing (Figure 14.4) with the values of Section 14.2."
   ((hmm-filter *umbrella-hmm* '(t t))

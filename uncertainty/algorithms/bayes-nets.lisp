@@ -85,6 +85,67 @@
   "Normalize the two numbers into the distribution ((T . p) (NIL . 1-p))."
   (normalize-distribution (list (cons t p-true) (cons nil p-false))))
 
+;;;; Conditional Independence in Bayesian Networks [Section 13.2.1]
+
+(defun bn-variable-list (variables)
+  "A single variable, or a list of variables, as a list."
+  (if (listp variables) variables (list variables)))
+
+(defun markov-blanket (variable bn)
+  "The Markov blanket of VARIABLE in BN, in topological order: its parents,
+  its children and the other parents of its children.  Given its Markov
+  blanket, a variable is conditionally independent of every other variable
+  of the network."
+  (let* ((children (bn-children variable bn))
+         (blanket (append (bn-node-parents (bn-variable-node variable bn))
+                          (mapcar #'bn-node-variable children)
+                          (mapcan #'(lambda (child) (copy-list (bn-node-parents child)))
+                                  children))))
+    (remove-if-not #'(lambda (v) (and (not (eq v variable)) (member v blanket)))
+                   (bn-variables bn))))
+
+(defun d-separated? (x y z bn)
+  "Are the variables X and Y of BN d-separated by the variables Z (each a
+  variable or a list of variables)?  If so, X and Y are conditionally
+  independent given Z in every distribution that the network can carry.
+  The search is the reachability one of Koller and Friedman (2009,
+  Algorithm 3.1), a form of the Bayes ball of Shachter (1998): a trail
+  from X is followed node by node, remembering whether it entered the node
+  from a child (going up) or from a parent (going down).  A node not in Z
+  lets the trail through, except that a trail going down cannot turn up
+  again; a node in Z blocks it, except that a trail going down into a node
+  that is in Z or has a descendant in Z (the common effect of a
+  v-structure) turns up to the parents.  X and Y are d-separated when no
+  node of Y is reached."
+  (let ((x (bn-variable-list x)) (y (bn-variable-list y)) (z (bn-variable-list z))
+        (ancestors nil) (reached nil) (visited nil))
+    (flet ((parents (v) (bn-node-parents (bn-variable-node v bn)))
+           (children (v) (mapcar #'bn-node-variable (bn-children v bn))))
+      ;; the nodes of Z and their ancestors, through which a v-structure is active
+      (let ((frontier (copy-list z)))
+        (loop while frontier
+              do (let ((v (pop frontier)))
+                   (unless (member v ancestors)
+                     (push v ancestors)
+                     (setf frontier (append (parents v) frontier))))))
+      (let ((frontier (mapcar #'(lambda (v) (cons v :up)) x)))
+        (loop while frontier
+              do (let* ((entry (pop frontier))
+                        (v (car entry))
+                        (direction (cdr entry)))
+                   (unless (member entry visited :test #'equal)
+                     (push entry visited)
+                     (unless (member v z) (pushnew v reached))
+                     (cond ((and (eq direction :up) (not (member v z)))
+                            (dolist (p (parents v)) (push (cons p :up) frontier))
+                            (dolist (c (children v)) (push (cons c :down) frontier)))
+                           ((eq direction :down)
+                            (unless (member v z)
+                              (dolist (c (children v)) (push (cons c :down) frontier)))
+                            (when (member v ancestors)
+                              (dolist (p (parents v)) (push (cons p :up) frontier))))))))))
+    (notany #'(lambda (v) (member v reached)) y)))
+
 ;;;; Exact Inference by Enumeration [Figure 13.11]
 
 (defun observed-distribution (query e bn)
