@@ -42,6 +42,41 @@
    (approximately-equal * '((t . 0.7079) (nil . 0.2921)) 1e-4))
   ((elimination-ask 'cloudy '((rain . t) (sprinkler . t)) *sprinkler-net*)
    (approximately-equal * '((t . 0.4444) (nil . 0.5556)) 1e-4))
+  "The elimination order [Section 13.3.2]: by default Alarm is summed out"
+  "first, which makes f(B, E), and then Earthquake, which makes f(B);"
+  "summing out Earthquake first makes f(B, A) instead, with the same answer."
+  ((multiple-value-list
+    (elimination-ask 'burglary '((johncalls . t) (marycalls . t)) *burglary-net*))
+   (and (approximately-equal (first *) '((t . 0.2842) (nil . 0.7158)) 1e-4)
+        (equal (second *) '((alarm burglary earthquake) (earthquake burglary)))))
+  ((multiple-value-list
+    (elimination-ask 'burglary '((johncalls . t) (marycalls . t)) *burglary-net*
+                     :order '(earthquake alarm)))
+   (and (approximately-equal (first *) '((t . 0.2842) (nil . 0.7158)) 1e-4)
+        (equal (second *) '((earthquake burglary alarm) (alarm burglary)))))
+  "With no evidence the calls are hidden too: summed out first they leave"
+  "factors of Alarm alone, and every order gives the prior."
+  ((labels ((permutations (list)
+              (if (null list)
+                  (list nil)
+                (mapcan #'(lambda (x)
+                            (mapcar #'(lambda (p) (cons x p))
+                                    (permutations (remove x list))))
+                        list))))
+     (every #'(lambda (order)
+                (multiple-value-bind (distribution steps)
+                    (elimination-ask 'burglary nil *burglary-net* :order order)
+                  (and (approximately-equal (event-value t distribution) 0.001 1e-6)
+                       (equal (mapcar #'car steps) order))))
+            (permutations '(earthquake alarm johncalls marycalls))))
+   *)
+  ((mapcar #'cdr (nth-value 1 (elimination-ask 'burglary nil *burglary-net*
+                                               :order '(johncalls marycalls alarm earthquake))))
+   '((alarm) (alarm) (burglary earthquake) (burglary)))
+  ((handler-case (elimination-ask 'burglary '((johncalls . t)) *burglary-net*
+                                  :order '(alarm))
+     (error () :error))
+   :error)
   "Approximate inference by sampling, with tolerances of several standard"
   "deviations; the exact values are 0.5, 0.8, 0.7079 and 0.1667."
   ((prior-sample *sprinkler-net*)

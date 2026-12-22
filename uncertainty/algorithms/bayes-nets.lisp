@@ -251,21 +251,42 @@
         (cons (sum-out-factor variable (pointwise-product with)) without)
       without)))
 
-(defun elimination-ask (query e bn)
+(defun elimination-ask (query e bn &key order)
   "The distribution of the QUERY variable given the evidence E, by variable elimination.
-  The variables are taken in reverse topological order."
+  The variables are taken in reverse topological order, or, if ORDER is a
+  list of the hidden variables (those neither queried nor observed), in
+  that order, after the factors of all the variables are made (the product,
+  then the sum, of Section 13.3.2).  The second value lists the elimination
+  steps (variable . scope), where scope is the list of the variables, in
+  topological order, of the factor that summing out the variable creates."
   (when (event-assigns? query e)
-    (return-from elimination-ask (observed-distribution query e bn)))
-  (let ((factors nil))
-    (dolist (node (reverse (bayes-net-nodes bn)))
-      (let ((V (bn-node-variable node)))
-        (push (make-bn-factor node e) factors)
-        (unless (or (eq V query) (event-assigns? V e))
-          (setf factors (sum-out V factors)))))
+    (return-from elimination-ask (values (observed-distribution query e bn) nil)))
+  (let ((factors nil) (steps nil))
+    (flet ((eliminate (V)
+             (setf factors (sum-out V factors))
+             (push (cons V (remove-if-not
+                            #'(lambda (w) (member w (factor-variables (first factors))))
+                            (bn-variables bn)))
+                   steps)))
+      (if order
+          (let ((hidden (remove-if #'(lambda (V) (or (eq V query) (event-assigns? V e)))
+                                   (bn-variables bn))))
+            (unless (and (= (length order) (length hidden))
+                         (null (set-exclusive-or order hidden)))
+              (error "The order must list each hidden variable once: ~A" hidden))
+            (setf factors (mapcar #'(lambda (node) (make-bn-factor node e))
+                                  (bayes-net-nodes bn)))
+            (mapc #'eliminate order))
+        (dolist (node (reverse (bayes-net-nodes bn)))
+          (let ((V (bn-node-variable node)))
+            (push (make-bn-factor node e) factors)
+            (unless (or (eq V query) (event-assigns? V e))
+              (eliminate V))))))
     (let ((product (pointwise-product factors)))
-      (boolean-distribution
-       (factor-value product (list (cons query t)))
-       (factor-value product (list (cons query nil)))))))
+      (values (boolean-distribution
+               (factor-value product (list (cons query t)))
+               (factor-value product (list (cons query nil))))
+              (reverse steps)))))
 
 ;;;; Approximate Inference by Sampling
 
