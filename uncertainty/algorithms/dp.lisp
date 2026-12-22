@@ -68,7 +68,7 @@
   (let ((V (list (if U0
 		     (copy-hash-table U0 #'identity)
 		   (let ((zero (make-hash-table :test #'equal)))
-		     (maphash #'(lambda (s r) (declare (ignore r))
+		     (maphash #'(lambda (s reward-s) (declare (ignore reward-s))
 				  (setf (gethash s zero) 0))
 			      R)
 		     zero)))))
@@ -76,7 +76,7 @@
       (let ((U (first V))
 	    (U1 (make-hash-table :test #'equal)))
 	(maphash
-	 #'(lambda (s u) (declare (ignore u))
+	 #'(lambda (s old) (declare (ignore old))
 	     (let ((actions (remove-if-not #'(lambda (a) (transitions a s M))
 					   (actions s M))))
 	       (setf (gethash s U1)
