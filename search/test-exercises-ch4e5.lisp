@@ -312,11 +312,15 @@
   ;; 4e5-Adversarial-Search-and-Games/ex_14
   ;; 4e/5/MENA
   "ch4e5-ex14: MENACE can never beat the optimal opponent, and it learns to"
-  "stop losing"
+  "stop losing: in the last 200 of 2000 games it loses at most a tenth as"
+  "often as in the first 200 (on 200 seeds of a copy of this test, at most"
+  "3 losses against at least 63; no loss at all holds on about half of the"
+  "seeds only)"
   ((progn #+sbcl (setf *random-state* (sb-ext:seed-random-state 14)) t))
   ((setq ch4e5-results (ch4e5-menace 2000)))
   ((list (<= (reduce #'max ch4e5-results) 0)
 	 (> (count -1 (subseq ch4e5-results 0 50)) 0)
-	 (= (count -1 (last ch4e5-results 200)) 0))
+	 (<= (* 10 (count -1 (last ch4e5-results 200)))
+	     (count -1 (subseq ch4e5-results 0 200))))
    '(t t t))
   )

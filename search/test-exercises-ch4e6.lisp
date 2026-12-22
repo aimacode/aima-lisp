@@ -23,13 +23,14 @@
     (extend (csp-variables csp) nil)))
 
 (defun ch4e6-arc-consistent? (csp)
-  (every #'(lambda (X)
-	     (every #'(lambda (Y)
-			(every #'(lambda (x)
-				   (some #'(lambda (y) (funcall (csp-constraint-fn csp) X x Y y))
-					 (csp-curr-domain csp Y)))
-			       (csp-curr-domain csp X)))
-		    (csp-var-neighbors csp X)))
+  (every #'(lambda (var1)
+	     (every #'(lambda (var2)
+			(every #'(lambda (val1)
+				   (some #'(lambda (val2)
+					     (funcall (csp-constraint-fn csp) var1 val1 var2 val2))
+					 (csp-curr-domain csp var2)))
+			       (csp-curr-domain csp var1)))
+		    (csp-var-neighbors csp var1)))
 	 (csp-variables csp)))
 
 (defun ch4e6-assignment (&rest pairs)
@@ -139,7 +140,7 @@
   keep the values of its neighbors consistent with it and solve the rest
   as a tree."
   (let ((rest (remove X (csp-variables csp) :test #'equal)))
-    (dolist (x (csp-domain csp X) nil)
+    (dolist (value (csp-domain csp X) nil)
       (let* ((tree (make-csp
 		    :variables rest
 		    :domains (mapcar #'(lambda (v)
@@ -147,7 +148,7 @@
 						  #'(lambda (y)
 						      (or (not (member v (csp-var-neighbors csp X)
 								       :test #'equal))
-							  (funcall (csp-constraint-fn csp) X x v y)))
+							  (funcall (csp-constraint-fn csp) X value v y)))
 						  (csp-domain csp v))))
 				     rest)
 		    :neighbors (mapcar #'(lambda (v)
@@ -157,7 +158,7 @@
 		    :constraint-fn (csp-constraint-fn csp)))
 	     (assignment (tree-csp-solver tree)))
 	(when assignment
-	  (return (append assignment (list (cons X x)))))))))
+	  (return (append assignment (list (cons X value)))))))))
 
 (defun ch4e6-cycle-csp (n d constraint-fn)
   (make-csp :variables (iota n)
@@ -416,10 +417,10 @@
      (csp-support-pruning csp)
      (forward-checking csp 'A 'P (ch4e6-assignment 'A 'P) removals)
      (let ((removed (coerce removals 'list))
-	   (clashing (loop for B in (csp-var-neighbors csp 'A)
-			   append (loop for b in (csp-domain csp B)
-					unless (funcall (csp-constraint-fn csp) 'A 'P B b)
-					  collect (cons B b)))))
+	   (clashing (loop for var in (csp-var-neighbors csp 'A)
+			   append (loop for val in (csp-domain csp var)
+					unless (funcall (csp-constraint-fn csp) 'A 'P var val)
+					  collect (cons var val)))))
        (and (= (length removed) (length clashing))
 	    (ch4e6-same-set? removed clashing))))
    t)
