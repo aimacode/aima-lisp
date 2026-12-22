@@ -405,6 +405,23 @@
    (and (eq (first *) 'go) (approximately-equal (second *) 0.81 1e-6)))
   ((ddn-lookahead ddn-pomdp '(0 1) 2) 'stay)
   ((ddn-lookahead ddn-pomdp '(0.9 0.1) 3) 'go)
+  "An action-dependent POMDP, with P(e | s2, a) and R(s, a): written so,"
+  "the same model gives the same lookahead, and a cost of 1 for going"
+  "makes the one-step lookahead stay."
+  ((setq ddn-pomdp-2
+         (make-pomdp :states '(0 1) :actions '(stay go) :percepts '(0 1)
+                     :transition (pomdp-transition ddn-pomdp)
+                     :sensor #'(lambda (e s a) (declare (ignore a)) (if (= e s) 0.6 0.4))
+                     :reward #'(lambda (s a) (declare (ignore a)) s)
+                     :gamma 0.9 :action-dependent t)))
+  ((mapcar #'(lambda (b) (multiple-value-list (ddn-lookahead ddn-pomdp-2 b 3)))
+           '((1 0) (0 1) (0.9 0.1)))
+   (equal * (mapcar #'(lambda (b) (multiple-value-list (ddn-lookahead ddn-pomdp b 3)))
+                    '((1 0) (0 1) (0.9 0.1)))))
+  ((progn (setf (pomdp-reward ddn-pomdp-2)
+                #'(lambda (s a) (if (eq a 'go) (- s 1) s)))
+          (multiple-value-list (ddn-lookahead ddn-pomdp-2 '(1 0) 1)))
+   (and (eq (first *) 'stay) (= (second *) 0)))
 
   "Probability distributions [Section 12.3] and inference by enumeration of"
   "the full joint distribution of Fig. 12.3: P(Cavity | toothache) = 0.6."
