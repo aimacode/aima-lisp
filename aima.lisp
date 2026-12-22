@@ -347,6 +347,50 @@
   "Tests of the exercises of chapter 25"
   ("robotics" / "test-exercises-ch25"))
 
+(def-aima-system exercises-ch4e5 (search)
+  "Tests of the exercises new in the 4th edition, chapter 5"
+  ("search" / "test-exercises-ch4e5"))
+
+(def-aima-system exercises-ch4e6 (search)
+  "Tests of the exercises new in the 4th edition, chapter 6"
+  ("search" / "test-exercises-ch4e6"))
+
+(def-aima-system exercises-ch4e7 (logic)
+  "Tests of the exercises new in the 4th edition, chapter 7"
+  ("logic" / "test-exercises-ch4e7"))
+
+(def-aima-system exercises-ch4e12 (uncertainty)
+  "Tests of the exercises new in the 4th edition, chapter 12"
+  ("uncertainty" / "test-exercises-ch4e12"))
+
+(def-aima-system exercises-ch4e13 (uncertainty search logic)
+  "Tests of the exercises new in the 4th edition, chapter 13"
+  ("uncertainty" / "test-exercises-ch4e13"))
+
+(def-aima-system exercises-ch4e14 (uncertainty)
+  "Tests of the exercises new in the 4th edition, chapter 14"
+  ("uncertainty" / "test-exercises-ch4e14"))
+
+(def-aima-system exercises-ch4e16 (uncertainty)
+  "Tests of the exercises new in the 4th edition, chapter 16"
+  ("uncertainty" / "test-exercises-ch4e16"))
+
+(def-aima-system exercises-ch4e17 (uncertainty)
+  "Tests of the exercises new in the 4th edition, chapter 17"
+  ("uncertainty" / "test-exercises-ch4e17"))
+
+(def-aima-system exercises-ch4e18 (uncertainty multiagent)
+  "Tests of the exercises new in the 4th edition, chapter 18"
+  ("uncertainty" / "test-exercises-ch4e18"))
+
+(def-aima-system exercises-ch4e20 (learning)
+  "Tests of the exercises new in the 4th edition, chapter 20"
+  ("learning" / "test-exercises-ch4e20"))
+
+(def-aima-system exercises-ch4e23 (language learning)
+  "Tests of the exercises new in the 4th edition, chapter 23"
+  ("language" / "test-exercises-ch4e23"))
+
 (def-aima-system exercises ()
   "Tests of the exercises of the book, one system per chapter"
   exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
@@ -354,7 +398,11 @@
   exercises-ch10 exercises-ch11 exercises-ch12 exercises-ch13 exercises-ch14
   exercises-ch15 exercises-ch16 exercises-ch17 exercises-ch18
   exercises-ch19 exercises-ch20 exercises-ch21 exercises-ch22
-  exercises-ch23 exercises-ch24 exercises-ch25)
+  exercises-ch23 exercises-ch24 exercises-ch25
+  exercises-ch4e5 exercises-ch4e6 exercises-ch4e7 exercises-ch4e12
+  exercises-ch4e13 exercises-ch4e14
+  exercises-ch4e16 exercises-ch4e17 exercises-ch4e18
+  exercises-ch4e20 exercises-ch4e23)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"

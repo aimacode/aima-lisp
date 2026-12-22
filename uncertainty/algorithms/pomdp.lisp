@@ -4,8 +4,13 @@
 
 ;;; A POMDP has a list of states, actions and percepts, and models given as
 ;;; functions: (TRANSITION s a s2) is P(s2 | s, a), (SENSOR e s) is
-;;; P(e | s), and (REWARD s) is R(s).  A belief state is a list of
-;;; probabilities, one for each state, in the order of STATES.
+;;; P(e | s), and (REWARD s) is R(s).  With ACTION-DEPENDENT true, the
+;;; percept and the reward depend on the action too: (SENSOR e s2 a) is
+;;; P(e | s2, a), for the state s2 that the action a reaches, and (REWARD s
+;;; a) is R(s, a); the belief update and the online lookahead of the
+;;; dynamic decision network take both forms, value iteration the first.
+;;; A belief state is a list of probabilities, one for each state, in the
+;;; order of STATES.
 ;;; A conditional plan is NIL (the empty plan) or a list
 ;;; (action (percept . plan) ...); a utility function is a list of plans
 ;;; with their utility vectors alpha, as (alpha . plan) pairs.
@@ -13,15 +18,29 @@
 (defstruct pomdp
   states actions percepts
   transition sensor reward
-  (gamma 0.9))
+  (gamma 0.9)
+  (action-dependent nil))
+
+(defun pomdp-sensor-probability (pomdp e s2 action)
+  "P(e | s2), or P(e | s2, a) if the POMDP is action-dependent."
+  (if (pomdp-action-dependent pomdp)
+      (funcall (pomdp-sensor pomdp) e s2 action)
+    (funcall (pomdp-sensor pomdp) e s2)))
+
+(defun pomdp-state-reward (pomdp s action)
+  "R(s), or R(s, a) if the POMDP is action-dependent."
+  (if (pomdp-action-dependent pomdp)
+      (funcall (pomdp-reward pomdp) s action)
+    (funcall (pomdp-reward pomdp) s)))
 
 (defun pomdp-update-belief (pomdp b action percept)
   "The belief state after ACTION and PERCEPT (Equation 17.11):
-  b'(s2) = alpha P(e | s2) sum_s P(s2 | s, a) b(s)."
+  b'(s2) = alpha P(e | s2) sum_s P(s2 | s, a) b(s), with P(e | s2, a) in
+  an action-dependent POMDP."
   (let ((states (pomdp-states pomdp)))
     (normalize-vector
      (mapcar #'(lambda (s2)
-                 (* (funcall (pomdp-sensor pomdp) percept s2)
+                 (* (pomdp-sensor-probability pomdp percept s2 action)
                     (sum (mapcar #'(lambda (s p)
                                      (* p (funcall (pomdp-transition pomdp) s action s2)))
                                  states b))))
@@ -201,7 +220,7 @@
   "P(e | b, action), the probability of the next percept E."
   (let ((states (pomdp-states pomdp)))
     (sum (mapcar #'(lambda (s2)
-                     (* (funcall (pomdp-sensor pomdp) e s2)
+                     (* (pomdp-sensor-probability pomdp e s2 action)
                         (sum (mapcar #'(lambda (s p)
                                          (* p (funcall (pomdp-transition pomdp)
                                                        s action s2)))
@@ -211,7 +230,7 @@
 (defun ddn-q-value (pomdp b action depth)
   "The expected discounted reward of doing ACTION in belief state B and then
   acting optimally for DEPTH - 1 more steps."
-  (+ (sum (mapcar #'(lambda (s p) (* p (funcall (pomdp-reward pomdp) s)))
+  (+ (sum (mapcar #'(lambda (s p) (* p (pomdp-state-reward pomdp s action)))
                   (pomdp-states pomdp) b))
      (* (pomdp-gamma pomdp)
         (sum (mapcar #'(lambda (e)

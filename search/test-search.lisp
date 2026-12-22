@@ -448,6 +448,33 @@
   ((alpha-beta-decision s ttt #'ttt-eval) '(0 2))
   "A game with chance nodes is given as an explicit tree:"
   ((typep (make-small-chance-game-tree) 'chance-game-tree) t)
+  "Alpha-beta bounds each successor of the root by the best value found"
+  "so far [Fig. 5.7]: with a zero-sum evaluation it evaluates the same"
+  "states as ALPHA-BETA-CUTOFF-DECISION, fewer than minimax, and all three"
+  "choose the same move."
+  ((let* ((g (make-ttt-game))
+	  (s (make-move g (game-initial-state g) '(1 1)))
+	  (counts (list 0 0 0)))
+     (flet ((counting-eval (k)
+	      #'(lambda (state)
+		  (incf (nth k counts))
+		  (let ((board (game-state-board state)))
+		    (mapcar #'(lambda (player)
+				(let ((e 0))
+				  (dotimes (x 3 e)
+				    (dotimes (y 3)
+				      (let ((mark (aref board x y)))
+					(unless (eq mark '-)
+					  (incf e (* (/ (mod (+ (* 7 x) (* 3 y)) 5) 100)
+						     (if (eq mark player) 1 -1)))))))))
+			    (game-state-players state))))))
+       (list (alpha-beta-decision s g (counting-eval 0) 3)
+	     (alpha-beta-cutoff-decision s g (counting-eval 1) 3)
+	     (minimax-cutoff-decision s g (counting-eval 2) 3)
+	     counts)))
+   (destructuring-bind (ab cutoff minimax (n-ab n-cutoff n-minimax)) *
+     (and (equal ab cutoff) (equal ab minimax)
+	  (= n-ab n-cutoff) (< n-ab n-minimax))))
 
   "CSPs of chapter 6.  The arc heuristics pick the next arc to revise:"
   ((setq csp (make-csp :domains '((A 1 2 3) (B 1 2 3) (C 1))

@@ -79,6 +79,38 @@
 						0))))))
 	       (joint-prob-dist-variable-values joint query))))))
 
+;;;; Independence [Section 12.4]
+
+(defun joint-prob-dist-events (variables joint)
+  "Every event, an alist ((variable . value) ...), that gives to each of
+  VARIABLES one of its values in JOINT."
+  (if (null variables)
+      (list nil)
+    (let ((rest (joint-prob-dist-events (rest variables) joint)))
+      (mapcan #'(lambda (value)
+		  (mapcar #'(lambda (e) (cons (cons (first variables) value) e))
+			  rest))
+	      (joint-prob-dist-variable-values joint (first variables))))))
+
+(defun independent? (variables joint &optional (tolerance 1e-9))
+  "Are VARIABLES independent in the full JOINT distribution?  The
+  distribution of each of them must be the same given every event of the
+  others as with no evidence.  Two probabilities are taken as equal when
+  they differ by at most TOLERANCE, since a product such as 0.8 * 0.75 is
+  not exactly 0.6 in floating point; with TOLERANCE 0 the comparison is
+  exact, e.g., on rationals."
+  (every #'(lambda (var)
+	     (let ((marginal (enumerate-joint-ask var nil joint)))
+	       (every #'(lambda (e)
+			  (let ((conditional (enumerate-joint-ask var e joint)))
+			    (every #'(lambda (value)
+				       (<= (abs (- (prob-dist-probability conditional value)
+						   (prob-dist-probability marginal value)))
+					   tolerance))
+				   (joint-prob-dist-variable-values joint var))))
+		      (joint-prob-dist-events (remove var variables) joint))))
+	 variables))
+
 (defparameter *dentist-joint*
   (make-joint-prob-dist
    :variables '(toothache cavity catch)

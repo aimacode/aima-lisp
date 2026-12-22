@@ -320,26 +320,39 @@
 
 (defun core-point (players v)
   "A payoff alist of (player . share) in the core of the cooperative game
-  (PLAYERS, V), or NIL if the core is empty [Section 18.3.2].  The core is
-  the polytope x(N) = v(N), x(C) >= v(C) for every coalition C, bounded
-  since x_i >= v({i}); if it is not empty it has a vertex, where x(N) = v(N)
-  and n - 1 other constraints, with independent rows, hold as equalities.
-  The vertices are enumerated by solving those systems, exactly on rational
-  values, and the first solution in the core is returned; this takes
-  (2^n - 2 choose n - 1) systems, few for the handful of players of the
-  examples, where a linear program would be the method for many."
+  (PLAYERS, V), or NIL if the core is empty [Section 18.3.2].  With
+  x_i = v({i}) + z_i, the core is not empty if and only if the linear
+  program min sum_i z_i subject to z(C) >= v(C) - sum_{i in C} v({i}) for
+  every coalition C other than N, z >= 0, has a value of at most
+  v(N) - sum_i v({i}).  Its constraints with a positive right-hand side,
+  divided by it, are those of the dual of a packing program, whose dual
+  variables, from SIMPLEX-MAXIMIZE-PACKING, are the optimal z; what is left
+  of v(N) goes to the first player.  The arithmetic is exact on rational
+  values."
   (let* ((n (length players))
-         (row (lambda (c) (mapcar #'(lambda (i) (if (member i c) 1 0)) players)))
-         (proper (remove-if #'(lambda (c) (or (null c) (= (length c) n)))
-                            (coalitions players))))
-    (dolist (tight (k-subsets proper (- n 1)) nil)
-      (let ((x (solve-linear-equations
-                (mapcar row (cons players tight))
-                (mapcar v (cons players tight)))))
-        (when x
-          (let ((payoff (mapcar #'cons players x)))
-            (when (in-core? players v payoff)
-              (return payoff))))))))
+         (singles (mapcar #'(lambda (i) (funcall v (list i))) players))
+         (constraints nil))
+    (dolist (c (coalitions players))
+      (when (and c (< (length c) n))
+        (let ((b (- (funcall v c)
+                    (loop for i in players for single in singles
+                          when (member i c) sum single))))
+          (when (> b 0) (push (cons c b) constraints)))))
+    (let* ((z (if constraints
+                  (nth-value 1 (simplex-maximize-packing
+                                (mapcar #'(lambda (i)
+                                            (mapcar #'(lambda (constraint)
+                                                        (if (member i (car constraint))
+                                                            (/ 1 (cdr constraint))
+                                                          0))
+                                                    constraints))
+                                        players)))
+                (make-list n :initial-element 0)))
+           (left (- (funcall v players) (reduce #'+ singles) (reduce #'+ z)))
+           (payoff (mapcar #'(lambda (i single zi) (cons i (+ single zi))) players singles z)))
+      (incf (cdr (first payoff)) (max left 0))
+      (when (in-core? players v payoff)
+        payoff))))
 
 (defun core-empty? (players v)
   "Is the core of the cooperative game (PLAYERS, V) empty, i.e., does every

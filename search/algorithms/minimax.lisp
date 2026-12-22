@@ -77,14 +77,21 @@
 
 (defun alpha-beta-decision (state game eval-fn &optional (limit 4))
   "Return the estimated best action, searching up to LIMIT and then
-  applying the EVAL-FN."
-  (car (the-biggest
-        #'(lambda (a+s) 
-            (first (right-rotate 
-                    (alpha-value (cdr a+s) game
-				 (game-worst game) (game-worst game)
-                                 eval-fn (- limit 1)))))
-        (game-successors state game))))
+  applying the EVAL-FN.  As in [Fig. 5.7], the best value found so far
+  at the root bounds the search of the next successors, which returns
+  that bound when it prunes; ties go to the first action."
+  (let ((best-value (game-worst game))
+	(best-action nil)
+	(found nil))
+    (dolist (a+s (game-successors state game) best-action)
+      (let ((value (first (right-rotate
+			   (alpha-value (cdr a+s) game
+					(game-worst game) best-value
+					eval-fn (- limit 1))))))
+	(when (or (not found) (> value best-value))
+	  (setf best-value value
+		best-action (car a+s)
+		found t))))))
 
 (defun alpha-value (state game alpha beta eval-fn limit)
   (cond ((game-over? game state) (terminal-values state))

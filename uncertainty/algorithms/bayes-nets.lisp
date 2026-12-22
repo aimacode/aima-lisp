@@ -8,7 +8,7 @@
 ;;; of a node is an alist that maps the list of the values of its parents
 ;;; to P(variable = T | parents) for a Boolean variable, or to the
 ;;; distribution of the variable, an alist ((value . p) ...), otherwise.
-;;; Enumeration works on every network; variable elimination and the
+;;; Enumeration and variable elimination work on every network, the
 ;;; sampling algorithms on Boolean networks only.
 ;;; An event (an assignment of values to some variables) is an alist of
 ;;; (variable . value) pairs.  A distribution is returned as the alist
@@ -185,35 +185,65 @@
 ;;;; Exact Inference by Variable Elimination [Figure 13.13]
 
 ;;; A factor has a list of variables and a table, an alist that maps each
-;;; list of values of those variables to a number.
+;;; list of values of those variables to a number.  A variable is Boolean
+;;; unless the alist DOMAINS of the factor, ((variable . values) ...),
+;;; gives its values.  The entries are looked up through a hash table that
+;;; is built on the first lookup, so the table must not change after it.
 
-(defstruct factor variables table)
+(defstruct factor variables table (domains nil) (index nil))
 
-(defun all-assignments (variables)
-  "All the lists of Boolean values for VARIABLES."
+(defun variable-domain (variable domains)
+  "The values of VARIABLE in the alist DOMAINS, T and NIL if it is not there."
+  (let ((entry (assoc variable domains)))
+    (if entry (cdr entry) '(t nil))))
+
+(defun all-assignments (variables &optional domains)
+  "All the lists of values for VARIABLES, each Boolean unless the alist
+  DOMAINS gives its values."
   (if (null variables)
       (list nil)
-    (let ((rest (all-assignments (rest variables))))
-      (append (mapcar #'(lambda (values) (cons t values)) rest)
-              (mapcar #'(lambda (values) (cons nil values)) rest)))))
+    (let ((rest (all-assignments (rest variables) domains)))
+      (mapcan #'(lambda (value)
+                  (mapcar #'(lambda (values) (cons value values)) rest))
+              (variable-domain (first variables) domains)))))
 
 (defun factor-value (factor event)
   "The entry of FACTOR for the values that EVENT gives to its variables."
-  (cdr (assoc (mapcar #'(lambda (v) (event-value v event))
-                      (factor-variables factor))
-              (factor-table factor) :test #'equal)))
+  (let ((index (factor-index factor)))
+    (unless index
+      (setf index (make-hash-table :test #'equal))
+      ;; in reverse, so that the first of two equal keys wins, as with ASSOC
+      (dolist (entry (reverse (factor-table factor)))
+        (setf (gethash (car entry) index) (cdr entry)))
+      (setf (factor-index factor) index))
+    (values (gethash (mapcar #'(lambda (v) (event-value v event))
+                             (factor-variables factor))
+                     index))))
 
-(defun make-factor-from-table (variables fn)
-  "The factor on VARIABLES whose entry for an event is (FN event)."
-  (make-factor
-   :variables variables
-   :table (mapcar #'(lambda (values)
-                      (cons values (funcall fn (mapcar #'cons variables values))))
-                  (all-assignments variables))))
+(defun make-factor-from-table (variables fn &optional domains)
+  "The factor on VARIABLES whose entry for an event is (FN event); the
+  alist DOMAINS gives the values of the variables that are not Boolean."
+  (let ((domains (remove-if-not #'(lambda (entry) (member (car entry) variables))
+                                domains)))
+    (make-factor
+     :variables variables
+     :domains domains
+     :table (mapcar #'(lambda (values)
+                        (cons values (funcall fn (mapcar #'cons variables values))))
+                    (all-assignments variables domains)))))
 
-(defun make-bn-factor (node e)
+(defun bn-domains (variables bn)
+  "The alist ((variable . values) ...) of the VARIABLES of BN that are not
+  Boolean."
+  (loop for v in variables
+        for values = (bn-node-values (bn-variable-node v bn))
+        unless (equal values '(t nil))
+          collect (cons v values)))
+
+(defun make-bn-factor (node e &optional bn)
   "The factor for the CPT of NODE, restricted by the evidence E: its
-  variables are those of the node and its parents that E leaves free."
+  variables are those of the node and its parents that E leaves free.  The
+  values of the parents are taken from the network BN, Boolean without it."
   (let ((variables (remove-if #'(lambda (v) (event-assigns? v e))
                               (cons (bn-node-variable node)
                                     (bn-node-parents node)))))
@@ -222,7 +252,11 @@
      #'(lambda (event)
          (let ((full (append event e)))
            (bn-probability node (event-value (bn-node-variable node) full)
-                           full))))))
+                           full)))
+     (if bn
+         (bn-domains variables bn)
+       (unless (equal (bn-node-values node) '(t nil))
+         (list (cons (bn-node-variable node) (bn-node-values node))))))))
 
 (defun pointwise-product (factors)
   "The product of a list of factors."
@@ -230,7 +264,8 @@
               (make-factor-from-table
                (union (factor-variables f) (factor-variables g))
                #'(lambda (event)
-                   (* (factor-value f event) (factor-value g event)))))
+                   (* (factor-value f event) (factor-value g event)))
+               (append (factor-domains f) (factor-domains g))))
           factors))
 
 (defun sum-out-factor (variable factor)
@@ -238,8 +273,9 @@
   (make-factor-from-table
    (remove variable (factor-variables factor))
    #'(lambda (event)
-       (+ (factor-value factor (extend-event event variable t))
-          (factor-value factor (extend-event event variable nil))))))
+       (loop for value in (variable-domain variable (factor-domains factor))
+             sum (factor-value factor (extend-event event variable value))))
+   (factor-domains factor)))
 
 (defun sum-out (variable factors)
   "Multiply the factors that mention VARIABLE and sum it out of the product."
@@ -258,7 +294,8 @@
   that order, after the factors of all the variables are made (the product,
   then the sum, of Section 13.3.2).  The second value lists the elimination
   steps (variable . scope), where scope is the list of the variables, in
-  topological order, of the factor that summing out the variable creates."
+  topological order, of the factor that summing out the variable creates.
+  The variables may have more than two values, as in enumeration."
   (when (event-assigns? query e)
     (return-from elimination-ask (values (observed-distribution query e bn) nil)))
   (let ((factors nil) (steps nil))
@@ -274,18 +311,19 @@
             (unless (and (= (length order) (length hidden))
                          (null (set-exclusive-or order hidden)))
               (error "The order must list each hidden variable once: ~A" hidden))
-            (setf factors (mapcar #'(lambda (node) (make-bn-factor node e))
+            (setf factors (mapcar #'(lambda (node) (make-bn-factor node e bn))
                                   (bayes-net-nodes bn)))
             (mapc #'eliminate order))
         (dolist (node (reverse (bayes-net-nodes bn)))
           (let ((V (bn-node-variable node)))
-            (push (make-bn-factor node e) factors)
+            (push (make-bn-factor node e bn) factors)
             (unless (or (eq V query) (event-assigns? V e))
               (eliminate V))))))
     (let ((product (pointwise-product factors)))
-      (values (boolean-distribution
-               (factor-value product (list (cons query t)))
-               (factor-value product (list (cons query nil))))
+      (values (normalize-distribution
+               (mapcar #'(lambda (value)
+                           (cons value (factor-value product (list (cons query value)))))
+                       (bn-node-values (bn-variable-node query bn))))
               (reverse steps)))))
 
 ;;;; Approximate Inference by Sampling

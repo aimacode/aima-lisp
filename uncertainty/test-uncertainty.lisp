@@ -405,6 +405,23 @@
    (and (eq (first *) 'go) (approximately-equal (second *) 0.81 1e-6)))
   ((ddn-lookahead ddn-pomdp '(0 1) 2) 'stay)
   ((ddn-lookahead ddn-pomdp '(0.9 0.1) 3) 'go)
+  "An action-dependent POMDP, with P(e | s2, a) and R(s, a): written so,"
+  "the same model gives the same lookahead, and a cost of 1 for going"
+  "makes the one-step lookahead stay."
+  ((setq ddn-pomdp-2
+         (make-pomdp :states '(0 1) :actions '(stay go) :percepts '(0 1)
+                     :transition (pomdp-transition ddn-pomdp)
+                     :sensor #'(lambda (e s a) (declare (ignore a)) (if (= e s) 0.6 0.4))
+                     :reward #'(lambda (s a) (declare (ignore a)) s)
+                     :gamma 0.9 :action-dependent t)))
+  ((mapcar #'(lambda (b) (multiple-value-list (ddn-lookahead ddn-pomdp-2 b 3)))
+           '((1 0) (0 1) (0.9 0.1)))
+   (equal * (mapcar #'(lambda (b) (multiple-value-list (ddn-lookahead ddn-pomdp b 3)))
+                    '((1 0) (0 1) (0.9 0.1)))))
+  ((progn (setf (pomdp-reward ddn-pomdp-2)
+                #'(lambda (s a) (if (eq a 'go) (- s 1) s)))
+          (multiple-value-list (ddn-lookahead ddn-pomdp-2 '(1 0) 1)))
+   (and (eq (first *) 'stay) (= (second *) 0)))
 
   "Probability distributions [Section 12.3] and inference by enumeration of"
   "the full joint distribution of Fig. 12.3: P(Cavity | toothache) = 0.6."
@@ -425,6 +442,21 @@
                                                *dentist-joint*)
                           t)
    (approximately-equal * 0.6 1e-6))
+  "Independence on the joint: Toothache and Cavity are dependent, and a"
+  "joint that is the product of its marginals is independent, exactly on"
+  "rationals."
+  ((independent? '(toothache cavity) *dentist-joint*) nil)
+  ((independent? '(x y) (make-joint-prob-dist
+                         :variables '(x y)
+                         :table '(((t t) . 3/16) ((t nil) . 1/16)
+                                  ((nil t) . 9/16) ((nil nil) . 3/16)))
+                 0)
+   t)
+  ((independent? '(x y) (make-joint-prob-dist
+                         :variables '(x y)
+                         :table '(((0 0) . 0.25) ((0 1) . 0.5)
+                                  ((1 1) . 0.125) ((1 0) . 0.125))))
+   nil)
 
   "A Bayes net built by BAYES-NET, with a three-valued variable: the"
   "weather is sunny, rainy or cloudy, and the grass is wet."
@@ -440,6 +472,15 @@
                         1e-4))
   ((enumeration-ask 'wet nil weather-net)
    (approximately-equal * '((t . 0.28) (nil . 0.72)) 1e-6))
+  "Variable elimination sums the three values of the weather out, or keeps"
+  "them for a query on it, as enumeration does."
+  ((list (elimination-ask 'weather '((wet . t)) weather-net)
+         (elimination-ask 'wet nil weather-net)
+         (elimination-ask 'wet nil weather-net :order '(weather)))
+   (approximately-equal * (list (enumeration-ask 'weather '((wet . t)) weather-net)
+                                (enumeration-ask 'wet nil weather-net)
+                                (enumeration-ask 'wet nil weather-net))
+                        1e-6))
   "The burglary network in BIF gives the same answer as Figure 13.2:"
   ((setq bif-net (read-bif "network burglary { }
 variable Burglary { type discrete [ 2 ] { True, False }; }
@@ -509,6 +550,15 @@ probability ( Earthquake ) { table 0.002, 0.998; }")))
   ((multiple-value-list
     (decision-network-best-action *umbrella-decision-network* '((forecast . t))))
    (and (eq (first *) 'take) (approximately-equal (second *) 58.71 0.01)))
+  "Evidence on a utility variable: knowing that it rains, take the umbrella"
+  "(utility 70); knowing that it does not, leave it (100)."
+  ((mapcar #'(lambda (rain)
+	       (multiple-value-list
+		(decision-network-best-action *umbrella-decision-network*
+					      (list (cons 'rain rain)))))
+	   '(t nil))
+   (and (eq (first (first *)) 'take) (approximately-equal (second (first *)) 70 0.01)
+	(eq (first (second *)) 'leave) (approximately-equal (second (second *)) 100 0.01)))
 
   "Edge cases: inference in Bayes nets.  Evidence on the query variable"
   "puts all the probability on its observed value."
