@@ -165,12 +165,13 @@
                              (y (loop for j below n
                                       collect (let ((c (position j cols)))
                                                 (if c (nth c y-cols) 0)))))
-                         ;; no pure strategy outside the supports pays more
+                         ;; no pure strategy outside the supports pays more (the
+                         ;; differences first, which are exact on rationals)
                          (when (and (loop for row in payoff1
-                                          always (<= (dot-product row y) (+ u tolerance)))
+                                          always (<= (- (dot-product row y) u) tolerance))
                                     (loop for column in payoff2-by-column
-                                          always (<= (dot-product x column)
-                                                     (+ w tolerance))))
+                                          always (<= (- (dot-product x column) w)
+                                                     tolerance)))
                            (push (list x y) equilibria)))))))))
     (nreverse equilibria)))
 
