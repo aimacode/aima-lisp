@@ -49,6 +49,52 @@
 	 (setq max-delta (max max-delta (abs (- (gethash s Unew) u)))))
      Uold)))
 
+;;; The steps of value iteration [Fig. 17.6] with the Bellman update of the
+;;; 4th edition, which puts the reward on the transitions:
+;;; V_i+1(s) = max_a sum_s' P(s' | s, a) [R(s, a, s') + gamma V_i(s')].
+
+(defun value-iteration-sequence (mdp k &key reward U0 (gamma 1)
+				     &aux (M (mdp-model mdp))
+					  (R (mdp-rewards mdp)))
+  "The list (V_0 ... V_k) of the first K steps of value iteration, each a
+  hash table from states to utilities.  REWARD is the function
+  R(s, a, s'); by default it is the reward R(s) of the state that is left,
+  and then the update is the one of VALUE-ITERATION, so that V_k tends to
+  its result.  A terminal state, where no action has an outcome, has value
+  R(s) with the default reward and 0 with a given one (the reward of
+  reaching it being on the transitions into it).  V_0 is U0, or 0 in every
+  state."
+  (check-discount gamma)
+  (let ((V (list (if U0
+		     (copy-hash-table U0 #'identity)
+		   (let ((zero (make-hash-table :test #'equal)))
+		     (maphash #'(lambda (s r) (declare (ignore r))
+				  (setf (gethash s zero) 0))
+			      R)
+		     zero)))))
+    (dotimes (i k (reverse V))
+      (let ((U (first V))
+	    (U1 (make-hash-table :test #'equal)))
+	(maphash
+	 #'(lambda (s u) (declare (ignore u))
+	     (let ((actions (remove-if-not #'(lambda (a) (transitions a s M))
+					   (actions s M))))
+	       (setf (gethash s U1)
+		     (cond ((null actions) (if reward 0 (gethash s R)))
+			   ((null reward)
+			    (+ (gethash s R)
+			       (* gamma (loop for a in actions
+					      maximize (q-value a s U M R)))))
+			   (t (loop for a in actions
+				    maximize
+				    (loop for transition in (transitions a s M)
+					  sum (let ((s1 (transition-destination transition)))
+						(* (transition-probability transition)
+						   (+ (funcall reward s a s1)
+						      (* gamma (gethash s1 U))))))))))))
+	 U)
+	(push U1 V)))))
+
 ;;; A state is a sink if there are no actions that can lead to another state.
 ;;; Sinks can arise by accident during reinforcement learning of an environment
 ;;; model. Because they cause infinite loops, they must be detected.

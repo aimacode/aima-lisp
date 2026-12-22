@@ -328,6 +328,41 @@
   ((mapcar #'(lambda (s) (caar (gethash s P4x3)))
            '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1)))
    '(up up right left right left up right left))
+  "The steps V_0 .. V_k of value iteration: V_1 is the reward of each"
+  "state, and with gamma = 0.9 V_2(3,3) = -0.04 + 0.9 (0.8 * 1 - 0.1 * 0.04"
+  "- 0.1 * 0.04); with the default reward the steps tend to the result of"
+  "value iteration."
+  ((setq V4x3 (value-iteration-sequence *4x3-mdp* 3)))
+  ((length V4x3) 4)
+  ((loop for s being the hash-keys of (mdp-rewards *4x3-mdp*)
+         always (and (eql (gethash s (first V4x3)) 0)
+                     (= (gethash s (second V4x3)) (gethash s (mdp-rewards *4x3-mdp*)))))
+   *)
+  ((gethash '(3 3) (third (value-iteration-sequence *4x3-mdp* 2 :gamma 0.9)))
+   (approximately-equal * (+ -0.04 (* 0.9 (- 0.8 0.008))) 1e-6))
+  ((let ((V (car (last (value-iteration-sequence *4x3-mdp* 300)))))
+     (loop for s being the hash-keys of U4x3
+           always (approximately-equal (gethash s V) (gethash s U4x3) 1e-4)))
+   *)
+  "With the rewards on the transitions (-0.04 for each step, and +1 or -1"
+  "for the one into a terminal state) and gamma = 1, the terminal states"
+  "are worth 0 and the others have the utilities of Fig. 17.3."
+  ((let* ((R (mdp-rewards *4x3-mdp*))
+          (terminals (mdp-terminal-states *4x3-mdp*))
+          (V (car (last (value-iteration-sequence
+                         *4x3-mdp* 200
+                         :reward #'(lambda (s a s1) (declare (ignore a))
+                                     (+ (gethash s R)
+                                        (if (member s1 terminals :test #'equal)
+                                            (gethash s1 R)
+                                          0))))))))
+     (list (gethash '(4 2) V) (gethash '(4 3) V)
+           (mapcar #'(lambda (s) (gethash s V))
+                   '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1)))))
+   (and (eql (first *) 0) (eql (second *) 0)
+        (approximately-equal (third *) '(0.705 0.762 0.812 0.655 0.868 0.611 0.660
+                                         0.918 0.388)
+                             0.0006)))
   "Policy evaluation [Section 17.2.2] of the optimal policy gives the same"
   "utilities, and policy iteration [Fig. 17.9] keeps that policy."
   ((value-determination P4x3 (copy-hash-table (mdp-rewards *4x3-mdp*) #'identity)
