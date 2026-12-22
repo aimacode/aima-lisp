@@ -96,6 +96,14 @@
              (core-point '(a b c) #'(lambda (c) (expt (length c) 2))))
    *)
   ((core-point '(a) #'(lambda (c) (if c 7 0))) '((a . 7)))
+  "With 6 players, a weighted voting game with no player in every winning"
+  "coalition has an empty core, and one with a veto player gives it all."
+  ((core-empty? '(0 1 2 3 4 5)
+                #'(lambda (c) (if (>= (loop for i in c sum (nth i '(3 3 3 3 1 1))) 10) 1 0)))
+   t)
+  ((core-point '(0 1 2 3 4 5)
+               #'(lambda (c) (if (and (member 0 c) (>= (length c) 3)) 1 0)))
+   '((0 . 1) (1 . 0) (2 . 0) (3 . 0) (4 . 0) (5 . 0)))
   "Voting: 4 voters prefer A > B > C, 3 prefer B > C > A and 2 C > B > A."
   ((setq ballots (append (make-list 4 :initial-element '(a b c))
                          (make-list 3 :initial-element '(b c a))
