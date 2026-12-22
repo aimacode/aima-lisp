@@ -199,10 +199,11 @@
     (loop while (and (not (member s seen :test #'equal))
 		     (= (length (cdr (assoc s policy :test #'equal))) 1))
 	  do (push s seen)
-	     (let ((a (first (cdr (assoc s policy :test #'equal)))))
-	       (when (eq a 'exit)
+	     (let ((action (first (cdr (assoc s policy :test #'equal)))))
+	       (when (eq action 'exit)
 		 (return-from ch4e17-pacman-run (values Vs (if (equal s A) 'A 'B))))
-	       (setf s (second (second (assoc a (cdr (assoc s transitions :test #'equal))))))))
+	       (setf s (second (second (assoc action
+					      (cdr (assoc s transitions :test #'equal))))))))
     (values Vs (if (> (length (cdr (assoc s policy :test #'equal))) 1) 'tie 'never))))
 
 ;;; The voicemail POMDP of Section 17.4, and POMCP (4e/17/POMC)
