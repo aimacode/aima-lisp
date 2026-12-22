@@ -42,6 +42,41 @@
    (approximately-equal * '((t . 0.7079) (nil . 0.2921)) 1e-4))
   ((elimination-ask 'cloudy '((rain . t) (sprinkler . t)) *sprinkler-net*)
    (approximately-equal * '((t . 0.4444) (nil . 0.5556)) 1e-4))
+  "The elimination order [Section 13.3.2]: by default Alarm is summed out"
+  "first, which makes f(B, E), and then Earthquake, which makes f(B);"
+  "summing out Earthquake first makes f(B, A) instead, with the same answer."
+  ((multiple-value-list
+    (elimination-ask 'burglary '((johncalls . t) (marycalls . t)) *burglary-net*))
+   (and (approximately-equal (first *) '((t . 0.2842) (nil . 0.7158)) 1e-4)
+        (equal (second *) '((alarm burglary earthquake) (earthquake burglary)))))
+  ((multiple-value-list
+    (elimination-ask 'burglary '((johncalls . t) (marycalls . t)) *burglary-net*
+                     :order '(earthquake alarm)))
+   (and (approximately-equal (first *) '((t . 0.2842) (nil . 0.7158)) 1e-4)
+        (equal (second *) '((earthquake burglary alarm) (alarm burglary)))))
+  "With no evidence the calls are hidden too: summed out first they leave"
+  "factors of Alarm alone, and every order gives the prior."
+  ((labels ((permutations (list)
+              (if (null list)
+                  (list nil)
+                (mapcan #'(lambda (x)
+                            (mapcar #'(lambda (p) (cons x p))
+                                    (permutations (remove x list))))
+                        list))))
+     (every #'(lambda (order)
+                (multiple-value-bind (distribution steps)
+                    (elimination-ask 'burglary nil *burglary-net* :order order)
+                  (and (approximately-equal (event-value t distribution) 0.001 1e-6)
+                       (equal (mapcar #'car steps) order))))
+            (permutations '(earthquake alarm johncalls marycalls))))
+   *)
+  ((mapcar #'cdr (nth-value 1 (elimination-ask 'burglary nil *burglary-net*
+                                               :order '(johncalls marycalls alarm earthquake))))
+   '((alarm) (alarm) (burglary earthquake) (burglary)))
+  ((handler-case (elimination-ask 'burglary '((johncalls . t)) *burglary-net*
+                                  :order '(alarm))
+     (error () :error))
+   :error)
   "Approximate inference by sampling, with tolerances of several standard"
   "deviations; the exact values are 0.5, 0.8, 0.7079 and 0.1667."
   ((prior-sample *sprinkler-net*)
@@ -59,6 +94,54 @@
   ((gibbs-ask 'cloudy '((rain . t)) *sprinkler-net* 10000)
    (approximately-equal * '((t . 0.8) (nil . 0.2)) 0.05))
 
+  "The Markov blanket [Section 13.2.1]: the alarm screens the burglary from"
+  "the calls, and Rain is in the blanket of Sprinkler as the other parent"
+  "of WetGrass."
+  ((markov-blanket 'alarm *burglary-net*) '(burglary earthquake johncalls marycalls))
+  ((markov-blanket 'burglary *burglary-net*) '(earthquake alarm))
+  ((markov-blanket 'johncalls *burglary-net*) '(alarm))
+  ((markov-blanket 'sprinkler *sprinkler-net*) '(cloudy rain wetgrass))
+  "D-separation: the causes of the alarm are independent until it, or a"
+  "call it makes, is observed; Sprinkler and Rain have the common cause"
+  "Cloudy and the common effect WetGrass."
+  ((d-separated? 'burglary 'earthquake nil *burglary-net*) t)
+  ((d-separated? 'burglary 'earthquake 'alarm *burglary-net*) nil)
+  ((d-separated? 'burglary 'earthquake '(marycalls) *burglary-net*) nil)
+  ((d-separated? 'johncalls 'marycalls nil *burglary-net*) nil)
+  ((d-separated? 'johncalls 'marycalls 'alarm *burglary-net*) t)
+  ((d-separated? '(burglary earthquake) '(johncalls marycalls) 'alarm *burglary-net*) t)
+  ((d-separated? 'sprinkler 'rain nil *sprinkler-net*) nil)
+  ((d-separated? 'sprinkler 'rain 'cloudy *sprinkler-net*) t)
+  ((d-separated? 'sprinkler 'rain '(cloudy wetgrass) *sprinkler-net*) nil)
+  ((d-separated? 'cloudy 'wetgrass '(sprinkler rain) *sprinkler-net*) t)
+  "Whenever X and Y are d-separated by Z, P(X | y, z) = P(X | z) for all"
+  "the values of positive probability, on both networks."
+  ((every
+    #'(lambda (bn)
+        (let ((variables (bn-variables bn)))
+          (loop for (x . later) on variables
+                always
+                (loop for y in later
+                      always
+                      (let ((others (remove-if #'(lambda (v) (member v (list x y)))
+                                               variables)))
+                        (loop for mask below (expt 2 (length others))
+                              always
+                              (let ((z (loop for v in others for i from 0
+                                             when (logbitp i mask) collect v)))
+                                (or (not (d-separated? x y z bn))
+                                    (loop for vals in (all-assignments (cons y z))
+                                          always
+                                          (let* ((ez (mapcar #'cons z (rest vals)))
+                                                 (eyz (extend-event ez y (first vals))))
+                                            (or (zerop (enumerate-all (bayes-net-nodes bn) eyz))
+                                                (approximately-equal
+                                                 (enumeration-ask x eyz bn)
+                                                 (enumeration-ask x ez bn)
+                                                 1e-5))))))))))))
+    (list *burglary-net* *sprinkler-net*))
+   *)
+
   "Temporal models (Chapter 14) on the umbrella world: filtering and"
   "smoothing (Figure 14.4) with the values of Section 14.2."
   ((hmm-filter *umbrella-hmm* '(t t))
@@ -71,6 +154,36 @@
   ((forward-backward *umbrella-hmm* '(t nil t nil t))
    (approximately-equal * '((0.7177 0.2823) (0.2324 0.7676) (0.6072 0.3928)
                             (0.2324 0.7676) (0.7177 0.2823)) 1e-4))
+  "The likelihood of the evidence (Section 14.2.1): the unnormalized"
+  "message after day 1 is <0.45, 0.1>, its prediction <0.345, 0.205>, and"
+  "the umbrella of day 2 weights it to <0.3105, 0.041>."
+  ((forward-likelihood *umbrella-hmm* nil) (approximately-equal * 1 1e-6))
+  ((forward-likelihood *umbrella-hmm* '(t)) (approximately-equal * 0.55 1e-6))
+  ((forward-likelihood *umbrella-hmm* '(t t)) (approximately-equal * 0.3515 1e-6))
+  "The likelihoods of all the evidence lists of a given length sum to 1,"
+  "and each is the sum over the hidden sequences of the joint probability."
+  ((labels ((sequences (domain n)
+              (if (= n 0)
+                  (list nil)
+                (mapcan #'(lambda (s) (mapcar #'(lambda (v) (cons v s)) domain))
+                        (sequences domain (- n 1))))))
+     (and (loop for n from 1 to 4
+                always (approximately-equal
+                        (reduce #'+ (mapcar #'(lambda (ev) (forward-likelihood *umbrella-hmm* ev))
+                                            (sequences '(t nil) n)))
+                        1 1e-5))
+          (let ((ev '(t t nil t)))
+            (approximately-equal
+             (forward-likelihood *umbrella-hmm* ev)
+             (loop for x in (sequences '(0 1) (+ (length ev) 1))
+                   sum (let ((p (nth (first x) (hmm-prior *umbrella-hmm*))))
+                         (loop for e in ev
+                               for (i j) on x
+                               do (setf p (* p (nth j (nth i (hmm-transition *umbrella-hmm*)))
+                                             (nth j (hmm-sensor-vector *umbrella-hmm* e)))))
+                         p))
+             1e-6))))
+   *)
   "Fixed-lag smoothing (Figure 14.6) with lag 2 gives P(X_t-2 | e_1:t)."
   ((mapcar (make-fixed-lag-smoother *umbrella-hmm* 2) '(t nil t nil t))
    (approximately-equal * '(nil nil (0.7251 0.2749) (0.2259 0.7741)
@@ -215,6 +328,41 @@
   ((mapcar #'(lambda (s) (caar (gethash s P4x3)))
            '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1)))
    '(up up right left right left up right left))
+  "The steps V_0 .. V_k of value iteration: V_1 is the reward of each"
+  "state, and with gamma = 0.9 V_2(3,3) = -0.04 + 0.9 (0.8 * 1 - 0.1 * 0.04"
+  "- 0.1 * 0.04); with the default reward the steps tend to the result of"
+  "value iteration."
+  ((setq V4x3 (value-iteration-sequence *4x3-mdp* 3)))
+  ((length V4x3) 4)
+  ((loop for s being the hash-keys of (mdp-rewards *4x3-mdp*)
+         always (and (eql (gethash s (first V4x3)) 0)
+                     (= (gethash s (second V4x3)) (gethash s (mdp-rewards *4x3-mdp*)))))
+   *)
+  ((gethash '(3 3) (third (value-iteration-sequence *4x3-mdp* 2 :gamma 0.9)))
+   (approximately-equal * (+ -0.04 (* 0.9 (- 0.8 0.008))) 1e-6))
+  ((let ((V (car (last (value-iteration-sequence *4x3-mdp* 300)))))
+     (loop for s being the hash-keys of U4x3
+           always (approximately-equal (gethash s V) (gethash s U4x3) 1e-4)))
+   *)
+  "With the rewards on the transitions (-0.04 for each step, and +1 or -1"
+  "for the one into a terminal state) and gamma = 1, the terminal states"
+  "are worth 0 and the others have the utilities of Fig. 17.3."
+  ((let* ((R (mdp-rewards *4x3-mdp*))
+          (terminals (mdp-terminal-states *4x3-mdp*))
+          (V (car (last (value-iteration-sequence
+                         *4x3-mdp* 200
+                         :reward #'(lambda (s a s1) (declare (ignore a))
+                                     (+ (gethash s R)
+                                        (if (member s1 terminals :test #'equal)
+                                            (gethash s1 R)
+                                          0))))))))
+     (list (gethash '(4 2) V) (gethash '(4 3) V)
+           (mapcar #'(lambda (s) (gethash s V))
+                   '((1 1) (1 2) (1 3) (2 1) (2 3) (3 1) (3 2) (3 3) (4 1)))))
+   (and (eql (first *) 0) (eql (second *) 0)
+        (approximately-equal (third *) '(0.705 0.762 0.812 0.655 0.868 0.611 0.660
+                                         0.918 0.388)
+                             0.0006)))
   "Policy evaluation [Section 17.2.2] of the optimal policy gives the same"
   "utilities, and policy iteration [Fig. 17.9] keeps that policy."
   ((value-determination P4x3 (copy-hash-table (mdp-rewards *4x3-mdp*) #'identity)

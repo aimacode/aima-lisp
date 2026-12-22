@@ -62,6 +62,43 @@
 	  (values nil 0)
 	(values (gethash key tt) probability)))))
 
+(defun pcfg-in-cnf? (grammar)
+  "Are all the grammar rules of GRAMMAR of the form (X Y Z p), with Y and Z
+  categories that have rules of their own?"
+  (let ((categories (append (mapcar #'first (pcfg-rules grammar))
+                            (mapcar #'first (pcfg-lexicon grammar)))))
+    (every #'(lambda (rule)
+               (and (= (length rule) 4)
+                    (member (second rule) categories)
+                    (member (third rule) categories)))
+           (pcfg-rules grammar))))
+
+(defun inside-probability (words grammar)
+  "The probability that GRAMMAR gives to the sentence WORDS, summed over
+  all its parse trees, by the inside algorithm [Section 23.3]: the dynamic
+  program of CYK-PARSE with a sum in place of the max, so that P[(X i k)]
+  is the probability that X derives the words i..k.  A grammar that is not
+  in Chomsky Normal Form is first converted with PCFG->CNF, which keeps the
+  probability of every sentence.  A sentence that the grammar does not
+  generate, and the empty one, have probability 0."
+  (unless (pcfg-in-cnf? grammar)
+    (setf grammar (pcfg->cnf grammar)))
+  (let ((p (make-hash-table :test #'equal)))
+    (flet ((prob (x i k) (gethash (list x i k) p 0)))
+      (loop for word in words
+            for i from 0
+            do (dolist (xp (pcfg-lexical-rules grammar word))
+                 (incf (gethash (list (car xp) i i) p 0) (cdr xp))))
+      (dolist (ijk (subspans (length words)))
+        (destructuring-bind (i j k) ijk
+          (dolist (rule (pcfg-rules grammar))
+            (destructuring-bind (x y z rule-p) rule
+              (incf (gethash (list x i k) p 0)
+                    (* (prob y i j) (prob z (+ j 1) k) rule-p))))))
+      (if words
+          (prob (pcfg-start-symbol grammar) 0 (- (length words) 1))
+        0))))
+
 ;;;; Treebank Trees [Figure 23.8]
 
 ;;; A treebank tree is (label child ...), where a child is a tree or a word

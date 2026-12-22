@@ -46,6 +46,17 @@
     (dolist (e ev f)
       (setf f (hmm-forward hmm f e)))))
 
+(defun forward-likelihood (hmm ev)
+  "The likelihood P(e_1:t) of the evidence list EV [Section 14.2.1], by the
+  forward recursion without the normalization: the message
+  l_1:t+1 = P(e_t+1 | X_t+1) sum_x_t P(X_t+1 | x_t) l_1:t(x_t), which is
+  P(X_t+1, e_1:t+1), starts from the prior of X_0, and the likelihood is
+  the sum of the entries of the last message (1 when EV is empty).  In the
+  umbrella world, P(u_1) = 0.5 * 0.9 + 0.5 * 0.2 = 0.55."
+  (let ((l (hmm-prior hmm)))
+    (dolist (e ev (reduce #'+ l))
+      (setf l (mapcar #'* (hmm-sensor-vector hmm e) (hmm-predict hmm l))))))
+
 ;;;; Smoothing [Figure 14.4]
 
 (defun forward-backward (hmm ev)

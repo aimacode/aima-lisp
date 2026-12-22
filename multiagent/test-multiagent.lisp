@@ -39,12 +39,63 @@
   "Two-finger Morra: E plays one with probability 7/12, and the value is -1/12."
   ((multiple-value-list (solve-zero-sum-game '((2 -3) (-3 4))))
    '(-1/12 (7/12 5/12) (7/12 5/12)))
+  "Mixed equilibria by support enumeration: the prisoner's dilemma has"
+  "only (testify, testify); two-finger Morra, as a general-sum game with"
+  "the payoffs of O the negation of those of E, has only the maximin one."
+  ((mixed-nash-equilibria ali bo) '(((1 0) (1 0))))
+  ((mixed-nash-equilibria '((2 -3) (-3 4)) '((-2 3) (3 -4)))
+   '(((7/12 5/12) (7/12 5/12))))
+  ((mixed-nash-equilibria '((1 -1) (-1 1)) '((-1 1) (1 -1)))
+   '(((1/2 1/2) (1/2 1/2))))
+  "The coordination game: the two pure equilibria and a mixed one, in"
+  "which each player is indifferent, 2 y_0 = y_1 and 2 x_0 = x_1; no pure"
+  "deviation from any of them pays."
+  ((setq coordination '((2 0) (0 1))))
+  ((mixed-nash-equilibria coordination coordination)
+   '(((1 0) (1 0)) ((0 1) (0 1)) ((1/3 2/3) (1/3 2/3))))
+  ((every #'(lambda (xy)
+              (destructuring-bind (x y) xy
+                (let ((value (dot-product x (mapcar #'(lambda (row) (dot-product row y))
+                                                    coordination))))
+                  (and (every #'(lambda (row) (<= (dot-product row y) value)) coordination)
+                       (every #'(lambda (column) (<= (dot-product x column) value))
+                              (transpose coordination))))))
+          (mixed-nash-equilibria coordination coordination))
+   *)
+  "Backward induction [Section 18.2.4]: on the zero-sum tree of Fig. 5.2"
+  "it is minimax, MAX plays a1 for the value 3 and MIN answers b1, c1 and"
+  "d3; in the prisoner's dilemma played in turn, Ali first, refusing never"
+  "pays; a leaf is its own solution."
+  ((multiple-value-list
+    (backward-induction '(0 (a1 1 (b1 3 -3) (b2 12 -12) (b3 8 -8))
+                            (a2 1 (c1 2 -2) (c2 4 -4) (c3 6 -6))
+                            (a3 1 (d1 14 -14) (d2 5 -5) (d3 2 -2)))))
+   '((3 -3) ((nil . a1) ((a1) . b1) ((a2) . c1) ((a3) . d3))))
+  ((multiple-value-list
+    (backward-induction '(0 (testify 1 (testify -5 -5) (refuse 0 -10))
+                            (refuse 1 (testify -10 0) (refuse -1 -1)))))
+   '((-5 -5) ((nil . testify) ((testify) . testify) ((refuse) . testify))))
+  ((multiple-value-list (backward-induction '(1 2))) '((1 2) nil))
   "A glove game: a has a left glove, b and c a right glove each."
   ((setq gloves #'(lambda (c) (if (and (member 'a c) (or (member 'b c) (member 'c c))) 1 0))))
   ((shapley-value '(a b c) gloves) '((a . 2/3) (b . 1/6) (c . 1/6)))
   ((in-core? '(a b c) gloves '((a . 1) (b . 0) (c . 0))) *)
   ((in-core? '(a b c) gloves '((a . 1/3) (b . 1/3) (c . 1/3))) 'nil)
   ((in-core? '(a b c) gloves '((a . 1) (b . 1) (c . 0))) 'nil)
+  "A point of the core [Section 18.3.2]: in the glove game it is the single"
+  "point that gives everything to a, the owner of the scarce glove; in the"
+  "majority game some pair always gets less than 1, so the core is empty;"
+  "in a superadditive game with a large core the point found is in it."
+  ((core-point '(a b c) gloves) '((a . 1) (b . 0) (c . 0)))
+  ((in-core? '(a b c) gloves (core-point '(a b c) gloves)) *)
+  ((core-empty? '(a b c) gloves) nil)
+  ((setq majority #'(lambda (c) (if (>= (length c) 2) 1 0))))
+  ((core-point '(a b c) majority) nil)
+  ((core-empty? '(a b c) majority) t)
+  ((in-core? '(a b c) #'(lambda (c) (expt (length c) 2))
+             (core-point '(a b c) #'(lambda (c) (expt (length c) 2))))
+   *)
+  ((core-point '(a) #'(lambda (c) (if c 7 0))) '((a . 7)))
   "Voting: 4 voters prefer A > B > C, 3 prefer B > C > A and 2 C > B > A."
   ((setq ballots (append (make-list 4 :initial-element '(a b c))
                          (make-list 3 :initial-element '(b c a))
