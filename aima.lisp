@@ -359,6 +359,14 @@
   "Tests of the exercises new in the 4th edition, chapter 7"
   ("logic" / "test-exercises-ch4e7"))
 
+(def-aima-system exercises-ch4e12 (uncertainty)
+  "Tests of the exercises new in the 4th edition, chapter 12"
+  ("uncertainty" / "test-exercises-ch4e12"))
+
+(def-aima-system exercises-ch4e13 (uncertainty search logic)
+  "Tests of the exercises new in the 4th edition, chapter 13"
+  ("uncertainty" / "test-exercises-ch4e13"))
+
 (def-aima-system exercises ()
   "Tests of the exercises of the book, one system per chapter"
   exercises-ch02 exercises-ch03 exercises-ch04 exercises-ch05
@@ -367,7 +375,8 @@
   exercises-ch15 exercises-ch16 exercises-ch17 exercises-ch18
   exercises-ch19 exercises-ch20 exercises-ch21 exercises-ch22
   exercises-ch23 exercises-ch24 exercises-ch25
-  exercises-ch4e5 exercises-ch4e6 exercises-ch4e7)
+  exercises-ch4e5 exercises-ch4e6 exercises-ch4e7 exercises-ch4e12
+  exercises-ch4e13)
 
 (def-aima-system all ()
   "All systems except the utilities system, which is always already loaded"
