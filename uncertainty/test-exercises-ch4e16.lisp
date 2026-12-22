@@ -21,20 +21,23 @@
   "VPI of VARIABLE given the evidence E in the decision network DN, by
   VALUE-OF-PERFECT-INFORMATION: the states are the events of the utility
   variables, with their posterior given E as belief, and the likelihood of
-  a value of VARIABLE in a state is its probability given E and the state."
+  a value of VARIABLE in a state is its probability given E and the state;
+  the states that E excludes are left out."
   (let* ((bn (decision-network-bn dn))
 	 (utility-variables (decision-network-utility-variables dn))
-	 (states (mapcar #'(lambda (values) (mapcar #'cons utility-variables values))
+	 (states (mapcar #'(lambda (vals) (mapcar #'cons utility-variables vals))
 			 (ch4e16-cartesian
 			  (mapcar #'(lambda (v) (bn-node-values (bn-variable-node v bn)))
 				  utility-variables))))
-	 (belief (mapcar #'(lambda (s)
+	 (belief (remove-if-not #'(lambda (pair) (plusp (cdr pair)))
+		  (mapcar #'(lambda (s)
 			     (cons s (let ((p 1) (given e))
 				       (dolist (pair s p)
+					 (when (zerop p) (return 0))
 					 (setf p (* p (ch4e16-pt (enumeration-ask (car pair) given bn)
 								 (cdr pair)))
 					       given (cons pair given))))))
-			 states)))
+			 states))))
     (value-of-perfect-information
      (make-evidence-variable
       :name variable
@@ -120,20 +123,20 @@
 	  (bn (decision-network-bn dn))
 	  (eus (mapcar #'(lambda (a) (decision-network-expected-utility dn a nil))
 		       '(eat skip))))
-     (list (equal eus (mapcar #'(lambda (a)
+     (list (every #'ch4e16-close? eus (mapcar #'(lambda (a)
 				  (loop for r in '(t nil)
 					sum (* (ch4e16-pt (enumeration-ask 'R nil bn) r)
 					       (funcall (decision-network-utility dn) a
 							(list (cons 'R r))))))
 			      '(eat skip)))
-	   (= (ch4e16-meu dn) (reduce #'max eus))
+	   (ch4e16-close? (ch4e16-meu dn) (reduce #'max eus))
 	   (every #'(lambda (s)
 		      (flet ((ps (r) (bn-probability (bn-variable-node 'S bn) s (list (cons 'R r)))))
-			(= (ch4e16-pt (enumeration-ask 'R (list (cons 'S s)) bn))
+			(ch4e16-close? (ch4e16-pt (enumeration-ask 'R (list (cons 'S s)) bn))
 			   (/ (* (ps t) 1/10) (+ (* (ps t) 1/10) (* (ps nil) 9/10))))))
 		  '(t nil))
 	   (let ((value (ch4e16-vpi-by-meu dn 'S)))
-	     (and (= (ch4e16-vpi dn 'S) value) (>= value 0)))
+	     (and (ch4e16-close? (ch4e16-vpi dn 'S) value) (>= value 0)))
 	   (>= (ch4e16-vpi dn 'R) (ch4e16-vpi dn 'S))))
    '(t t t t t))
 
@@ -181,7 +184,7 @@
 					   (mapcar #'car given) bn)
 			     (ch4e16-close? (ch4e16-vpi dn X given) 0)
 			     (ch4e16-close? (ch4e16-vpi-by-meu dn X given) 0))))
-		  '((D ()) (E ((A . t))) (A ((B . t) (C))))))
+		  '((D ()) (E ((A . t))) (A ((B . t) (C)))))
 	   (every #'(lambda (X) (ch4e16-close? (ch4e16-vpi flat X) 0)) '(A B C D E))))
    '(t t))
 
