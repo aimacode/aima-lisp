@@ -425,6 +425,21 @@
                                                *dentist-joint*)
                           t)
    (approximately-equal * 0.6 1e-6))
+  "Independence on the joint: Toothache and Cavity are dependent, and a"
+  "joint that is the product of its marginals is independent, exactly on"
+  "rationals."
+  ((independent? '(toothache cavity) *dentist-joint*) nil)
+  ((independent? '(x y) (make-joint-prob-dist
+                         :variables '(x y)
+                         :table '(((t t) . 3/16) ((t nil) . 1/16)
+                                  ((nil t) . 9/16) ((nil nil) . 3/16)))
+                 0)
+   t)
+  ((independent? '(x y) (make-joint-prob-dist
+                         :variables '(x y)
+                         :table '(((0 0) . 0.25) ((0 1) . 0.5)
+                                  ((1 1) . 0.125) ((1 0) . 0.125))))
+   nil)
 
   "A Bayes net built by BAYES-NET, with a three-valued variable: the"
   "weather is sunny, rainy or cloudy, and the grass is wet."
