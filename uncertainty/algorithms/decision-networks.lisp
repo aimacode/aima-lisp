@@ -19,7 +19,8 @@
 (defun decision-network-expected-utility (dn action e)
   "The expected utility of ACTION given the evidence E: the sum over the
   values of the utility variables of their probability, given E and the
-  action, times their utility."
+  action, times their utility.  A utility variable that E observes keeps
+  its observed value."
   (let* ((bn (decision-network-bn dn))
 	 (variables (decision-network-utility-variables dn))
 	 (e (extend-event e (decision-network-decision dn) action))
@@ -30,7 +31,12 @@
 		     (mapcar #'(lambda (v) (bn-node-values (bn-variable-node v bn)))
 			     variables)))
       (let* ((event (mapcar #'cons variables values))
-	     (p (enumerate-all nodes (append event e))))
+	     (p (if (every #'(lambda (pair)
+			       (or (not (event-assigns? (car pair) e))
+				   (equal (cdr pair) (event-value (car pair) e))))
+			   event)
+		    (enumerate-all nodes (append event e))
+		  0)))
 	(incf total p)
 	(incf sum (* p (funcall (decision-network-utility dn) action event)))))
     (/ sum total)))

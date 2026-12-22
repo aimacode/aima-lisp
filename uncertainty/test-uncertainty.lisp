@@ -550,6 +550,15 @@ probability ( Earthquake ) { table 0.002, 0.998; }")))
   ((multiple-value-list
     (decision-network-best-action *umbrella-decision-network* '((forecast . t))))
    (and (eq (first *) 'take) (approximately-equal (second *) 58.71 0.01)))
+  "Evidence on a utility variable: knowing that it rains, take the umbrella"
+  "(utility 70); knowing that it does not, leave it (100)."
+  ((mapcar #'(lambda (rain)
+	       (multiple-value-list
+		(decision-network-best-action *umbrella-decision-network*
+					      (list (cons 'rain rain)))))
+	   '(t nil))
+   (and (eq (first (first *)) 'take) (approximately-equal (second (first *)) 70 0.01)
+	(eq (first (second *)) 'leave) (approximately-equal (second (second *)) 100 0.01)))
 
   "Edge cases: inference in Bayes nets.  Evidence on the query variable"
   "puts all the probability on its observed value."
