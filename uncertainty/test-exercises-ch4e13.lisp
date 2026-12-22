@@ -831,7 +831,7 @@
   "C, on the graphs of the authors' answer"
   ((ch4e13-seed 21))
   ((let ((holds nil) (agree t))
-     (loop for (g . edges) in *ch4e13-pabc*
+     (loop for (index . edges) in *ch4e13-pabc*
 	   do (let* ((G (ch4e13-dag edges "A B C"))
 		     (P (ch4e13-joint G))
 		     (numbers (every #'(lambda (e)
@@ -843,7 +843,7 @@
 				     (ch4e13-events '(A B C)))))
 		(unless (eq numbers (d-separated? 'B '(A C) nil G))
 		  (setf agree nil))
-		(when numbers (push g holds))))
+		(when numbers (push index holds))))
      (list agree (reverse holds)))
    '(t (1 3 4)))
 
@@ -1459,7 +1459,7 @@
   "ch4e13-ex52: in the back-door graph (the arrows out of X removed),"
   "d-separation of X and Y, with and without Z, agrees with the numbers"
   ((ch4e13-seed 52))
-  ((loop for (g . edges) in *ch4e13-door*
+  ((loop for (nil . edges) in *ch4e13-door*
 	 always (let* ((back-door (remove 'X (ch4e13-edges edges) :key #'first))
 		       (net (ch4e13-make-dag back-door '(X Y Z) nil))
 		       (P (ch4e13-joint net)))
