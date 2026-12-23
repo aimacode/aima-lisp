@@ -292,35 +292,38 @@
 
   ;; 4e20-Learning-Probabilistic-Models/ex_11
   ;; 4e/20/NBLP
-  "ch4e20-ex11: (a) the estimate of the authors' answer maximizes the"
-  "likelihood of M1; (c) the likelihood of M2 at its own estimates is at"
-  "least that of M1"
+  "ch4e20-ex11: the counting estimates of M2, where each feature has its"
+  "own parameter, maximize its likelihood one parameter at a time; (c) and"
+  "its likelihood is at least that of M1, the case p1 = p2, at every p"
   ((ch4e20-seed 11))
   ((loop repeat 20
 	 always (let* ((n (loop for k in '((0 0 0) (0 0 1) (0 1 0) (0 1 1)
 					   (1 0 0) (1 0 1) (1 1 0) (1 1 1))
 				collect (cons k (random 10))))
 		       (total (reduce #'+ (mapcar #'cdr n))))
-		  (flet ((c (x1 x2 y) (cdr (assoc (list x1 x2 y) n :test #'equal)))
-			 (sum-if (test)
+		  (flet ((sum-if (test)
 			   (loop for (k . c) in n when (apply test k) sum c)))
-		    (let ((p (/ (+ (* 2 (c 0 0 0)) (c 0 1 0) (c 0 1 1) (c 1 0 0) (c 1 0 1)
-				   (* 2 (c 1 1 1)))
-				(* 2 total)))
-			  (lam (/ (sum-if #'(lambda (x1 x2 y) (declare (ignore x1 x2)) (= y 0)))
+		    (let ((lam (/ (sum-if #'(lambda (x1 x2 y) (declare (ignore x1 x2)) (= y 0)))
 				  total))
 			  (p1 (/ (sum-if #'(lambda (x1 x2 y) (declare (ignore x2)) (= x1 y))) total))
 			  (p2 (/ (sum-if #'(lambda (x1 x2 y) (declare (ignore x1)) (= x2 y))) total)))
-		      (or (not (and (< 0 p 1) (< 0 lam 1)))
-			  (and (loop for k from 1 below 200
-				     always (>= (ch4e20-nblp-log-likelihood n lam p p)
-						(- (ch4e20-nblp-log-likelihood n lam (/ k 200) (/ k 200))
-						   1e-9)))
-			       (or (not (and (< 0 p1 1) (< 0 p2 1)))
-				   (>= (ch4e20-nblp-log-likelihood n lam p1 p2)
-				       (- (ch4e20-nblp-log-likelihood n lam p p) 1e-9)))))))))
+		      (or (not (and (< 0 lam 1) (< 0 p1 1) (< 0 p2 1)))
+			  (let ((top (+ (ch4e20-nblp-log-likelihood n lam p1 p2) 1e-9)))
+			    (loop for k from 1 below 200
+				  for q = (/ k 200)
+				  always (and (<= (ch4e20-nblp-log-likelihood n q p1 p2) top)
+					      (<= (ch4e20-nblp-log-likelihood n lam q p2) top)
+					      (<= (ch4e20-nblp-log-likelihood n lam p1 q) top)
+					      (<= (ch4e20-nblp-log-likelihood n lam q q) top)))))))))
    t)
-  "(b) as in the authors' answer: Y = 0, then Y = 1"
-  ((list (ch4e20-classify 3/4 5/8 0 0) (ch4e20-classify 3/5 3/7 0 0))
-   '(0 1))
+  "(b) the class of largest joint probability is the sign of the log odds"
+  "of naive Bayes, log P(Y = 0 | x1, x2) - log P(Y = 1 | x1, x2)"
+  ((loop for (lam p) in '((3/4 5/8) (3/5 3/7))
+	 always (loop for (x1 x2) in '((0 0) (0 1) (1 0) (1 1))
+		      always (let ((odds (+ (log (float (/ lam (- 1 lam)) 1d0))
+					    (loop for x in (list x1 x2)
+						  sum (* (if (= x 0) 1 -1)
+							 (log (float (/ p (- 1 p)) 1d0)))))))
+			       (= (ch4e20-classify lam p x1 x2) (if (>= odds 0) 0 1)))))
+   t)
   )
