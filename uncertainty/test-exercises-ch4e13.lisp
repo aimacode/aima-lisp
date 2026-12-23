@@ -364,8 +364,9 @@
 
 (defstructure (ch4e13-elimination-order (:include problem))
   "A state is the list of the variables eliminated so far, an action
-  eliminates one more, and its cost is the size of the table of the factor
-  that the elimination creates."
+  eliminates one more, and its cost is the size of the table that the join
+  step creates, i.e., of the product of the factors that mention the
+  variable, before it is summed out."
   bn query e hidden)
 
 (defun ch4e13-make-elimination-order (bn query e)
@@ -388,7 +389,8 @@
 			      (ch4e13-elimination-order-e problem)
 			      (ch4e13-elimination-order-bn problem)
 			      (append state rest))))
-    (expt 2 (length (cdr (nth (length (node-state node)) steps))))))
+    (let ((step (nth (length (node-state node)) steps)))
+      (expt 2 (length (adjoin (car step) (cdr step)))))))
 
 ;;; Weighted model counting (4e/13/WMCX)
 
@@ -1041,14 +1043,16 @@
 
   ;; 4e13-Probabilistic-Reasoning/ex_33
   ;; 4e/13/ELMO
-  "ch4e13-ex33: first A and then B, with cost 2 + 2 = 4, as in the authors'"
-  "answer"
+  "ch4e13-ex33: first A and then B, with cost 4 + 4 = 8, as in the authors'"
+  "answer; first B and then A costs 8 + 4 = 12"
   ((ch4e13-seed 33))
-  ((let ((node (ch4e13-uniform-cost
-		(ch4e13-make-elimination-order (ch4e13-dag "A->B B->C B->D C->E D->E")
-					       'D '((E . t) (C . t))))))
-     (list (node-state node) (node-g-cost node)))
-   '((A B) 4))
+  ((let* ((problem (ch4e13-make-elimination-order
+		    (ch4e13-dag "A->B B->C B->D C->E D->E") 'D '((E . t) (C . t))))
+	  (node (ch4e13-uniform-cost problem)))
+     (list (node-state node) (node-g-cost node)
+	   (+ (edge-cost problem (make-node :state nil) 'B '(B))
+	      (edge-cost problem (make-node :state '(B)) 'A '(B A)))))
+   '((A B) 8 12))
 
   ;; 4e13-Probabilistic-Reasoning/ex_34
   ;; 4e/13/TANB
