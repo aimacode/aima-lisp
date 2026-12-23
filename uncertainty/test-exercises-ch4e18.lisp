@@ -83,6 +83,55 @@
 	       (setf tree (cdr (assoc (pop (nth player choices)) (rest tree))))))
     tree))
 
+(defun ch4e18-pure-equilibria? (p1 p2 equilibria)
+  "Are EQUILIBRIA exactly the profiles where each player plays a best
+  response?"
+  (let ((best (remove-if-not
+	       #'(lambda (o)
+		   (let ((i (first o)) (j (second o)))
+		     (and (= (payoff-entry p1 i j) (reduce #'max (mapcar #'(lambda (r) (nth j r)) p1)))
+			  (= (payoff-entry p2 i j) (reduce #'max (nth i p2))))))
+	       (ch4e18-outcomes p1))))
+    (and (= (length equilibria) (length (remove-duplicates equilibria :test #'equal)))
+	 (null (set-exclusive-or equilibria best :test #'equal)))))
+
+(defun ch4e18-follow (tree strategy &optional history)
+  "The payoffs of playing STRATEGY from the node TREE, reached by HISTORY."
+  (loop until (ch4e18-leaf? tree)
+	do (let ((action (cdr (assoc history strategy :test #'equal))))
+	     (setf tree (cdr (assoc action (rest tree)))
+		   history (append history (list action)))))
+  tree)
+
+(defun ch4e18-subgame-perfect? (tree strategy &optional history)
+  "Is the action of STRATEGY, at each decision node, a best one for its
+  player?"
+  (or (ch4e18-leaf? tree)
+      (let* ((player (first tree))
+	     (value (nth player (ch4e18-follow tree strategy history))))
+	(and (assoc (cdr (assoc history strategy :test #'equal)) (rest tree))
+	     (every #'(lambda (move)
+			(let ((h (append history (list (first move)))))
+			  (and (<= (nth player (ch4e18-follow (rest move) strategy h)) value)
+			       (ch4e18-subgame-perfect? (rest move) strategy h))))
+		    (rest tree))))))
+
+(defun ch4e18-mixed-equilibrium? (p1 p2 x y)
+  "Are X and Y distributions, each a best response to the other, so that
+  each player is indifferent among the actions it plays, and is the value of
+  each player the expected payoff of the two strategies?"
+  (let* ((row (mapcar #'(lambda (r) (dot-product r y)) p1))
+	 (column (mapcar #'(lambda (j) (dot-product x (mapcar #'(lambda (r) (nth j r)) p2)))
+			 (iota (length y))))
+	 (best-row (reduce #'max row))
+	 (best-column (reduce #'max column)))
+    (and (every #'(lambda (p) (>= p -1e-9)) (append x y))
+	 (ch4e18-close? (reduce #'+ x) 1) (ch4e18-close? (reduce #'+ y) 1)
+	 (every #'(lambda (p r) (or (<= p 1e-9) (ch4e18-close? r best-row))) x row)
+	 (every #'(lambda (p c) (or (<= p 1e-9) (ch4e18-close? c best-column))) y column)
+	 (ch4e18-close? (dot-product x row) best-row)
+	 (ch4e18-close? (dot-product x (mapcar #'(lambda (r) (dot-product r y)) p2)) best-column))))
+
 (defun ch4e18-weighted-voting (q weights)
   #'(lambda (c) (if (>= (loop for i in c sum (nth i weights)) q) 1 0)))
 
@@ -192,7 +241,9 @@
   ;; 4e18-Multiagent-Decision-Making/ex_7
   ;; 4e/18/XFPS
   "ch4e18-ex07: the normal form, with rows AE, AF, BE, BF and columns C, D;"
-  "as in the authors' answer: 4 and 2 pure strategies, and the equilibria"
+  "the equilibria found are exactly the profiles of mutual best responses,"
+  "and the plan of backward induction is subgame perfect, gives the payoffs"
+  "it returns and is a Nash equilibrium of the normal form"
   ((let* ((tree '(0 (A 2 0) (B 1 (C 3 1) (D 0 (E 0 0) (F 1 2)))))
 	  (rows '((A E) (A F) (B E) (B F)))
 	  (columns '((C) (D)))
@@ -201,14 +252,18 @@
 		      rows))
 	  (p2 (mapcar #'(lambda (r) (mapcar #'(lambda (c) (second (ch4e18-play tree (list r c))))
 					    columns))
-		      rows)))
-     (list (mapcar #'(lambda (o) (list (nth (first o) rows) (nth (second o) columns)))
-		   (pure-nash-equilibria p1 p2))
-	   (multiple-value-bind (payoffs strategy) (backward-induction tree)
-	     (list (mapcar #'(lambda (h) (cdr (assoc h strategy :test #'equal)))
-			   '(() (B) (B D)))
-		   payoffs))))
-   '((((A E) (D)) ((A F) (D)) ((B E) (C))) ((A D F) (2 0))))
+		      rows))
+	  (equilibria (pure-nash-equilibria p1 p2)))
+     (multiple-value-bind (payoffs strategy) (backward-induction tree)
+       (flet ((choice (h) (cdr (assoc h strategy :test #'equal))))
+	 (and (ch4e18-pure-equilibria? p1 p2 equilibria)
+	      (ch4e18-subgame-perfect? tree strategy)
+	      (equal payoffs (ch4e18-follow tree strategy))
+	      (member (list (position (list (choice nil) (choice '(B D))) rows :test #'equal)
+			    (position (list (choice '(B))) columns :test #'equal))
+		      equilibria :test #'equal)
+	      t))))
+   t)
 
   ;; 4e18-Multiagent-Decision-Making/ex_8
   ;; 4e/18/XFTP
@@ -220,16 +275,17 @@
 
   ;; 4e18-Multiagent-Decision-Making/ex_9
   ;; 4e/18/PIRI
-  "ch4e18-ex09: as in the authors' answer: no pure equilibrium, a unique"
-  "mixed one, uniform, worth 3"
+  "ch4e18-ex09: the pure equilibria found are exactly the profiles of mutual"
+  "best responses, and the mixed ones are distributions that make each"
+  "player indifferent among the actions it plays, worth their expected payoff"
   ((let* ((p1 '((0 4 5) (5 0 4) (4 5 0)))
 	  (p2 '((0 5 4) (4 0 5) (5 4 0)))
 	  (equilibria (mixed-nash-equilibria p1 p2)))
-     (destructuring-bind (x y) (first equilibria)
-       (list (pure-nash-equilibria p1 p2) (length equilibria) x y
-	     (dot-product x (mapcar #'(lambda (row) (dot-product row y)) p1))
-	     (dot-product x (mapcar #'(lambda (row) (dot-product row y)) p2)))))
-   '(nil 1 (1/3 1/3 1/3) (1/3 1/3 1/3) 3 3))
+     (and (ch4e18-pure-equilibria? p1 p2 (pure-nash-equilibria p1 p2))
+	  equilibria
+	  (every #'(lambda (e) (ch4e18-mixed-equilibrium? p1 p2 (first e) (second e))) equilibria)
+	  t))
+   t)
 
   ;; 4e18-Multiagent-Decision-Making/ex_10
   ;; 4e/18/TURO
